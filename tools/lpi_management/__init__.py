@@ -1,0 +1,1 @@
+"""Root package marker for lpi_management — same pytest-collision-avoidance convention used by every other ported tool (this tool's test basenames, e.g. test_dates.py/test_modality.py, are unlikely to collide with another tool's, but the empty __init__.py is kept for consistency)."""

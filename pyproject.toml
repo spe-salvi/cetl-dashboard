@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests", "shared", "tools"]
+pythonpath = [".", "shared"]
+# Live-Canvas checks are opt-in: run them with `pytest -m integration`
+# (needs real credentials in .env). Everything else runs by default.
+addopts = "-m 'not integration'"
+markers = [
+    "integration: marks tests that require live Canvas credentials (run with -m integration)",
+]
+
+# Ruff, package metadata, and formatter config land here as we finish Phase 1.

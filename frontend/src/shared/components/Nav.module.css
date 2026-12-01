@@ -1,0 +1,66 @@
+.nav {
+  flex-shrink: 0;
+  width: 240px;
+  background: var(--white);
+  border-right: 1px solid var(--border-light);
+  padding: 1.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  overflow-y: auto;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sectionLabel {
+  font-size: 0.7rem;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.link {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.95rem;
+  transition: background 0.1s, color 0.1s;
+}
+
+.link:hover {
+  background: var(--cream-dark);
+}
+
+.linkActive {
+  background: var(--navy);
+  color: var(--cream);
+}
+
+.linkActive:hover {
+  background: var(--navy-mid);
+}
+
+@media (max-width: 900px) {
+  .nav {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-light);
+    padding: 1rem;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 1rem;
+  }
+  .section { flex-direction: row; gap: 0.25rem; }
+  .sectionLabel { display: none; }
+}

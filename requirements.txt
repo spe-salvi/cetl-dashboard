@@ -1,0 +1,25 @@
+# Pinned to the versions the test suite passes with (Python 3.11.9).
+# Upgrade deliberately: change a pin, run the full test suite, then deploy.
+python-dotenv==1.2.3
+aiosqlite==0.22.1
+httpx==0.28.1
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+python-multipart==0.0.32
+# accommodations_audit - LTI, Excel, reporting
+pyotp==2.10.0
+playwright==1.63.0
+openpyxl==3.1.5
+xlsxwriter==3.2.9
+pandas==3.0.6
+click==8.5.0
+tqdm==4.70.1
+# teacher_activity_report - sync HTML scraping (no Canvas REST endpoint exists)
+requests==2.34.2
+beautifulsoup4==4.15.0
+# portfolio_provisioning - client-side fuzzy matching of the sub-account tree
+rapidfuzz==3.14.6
+# download_course_content - AES-256 encrypted zip archives
+pyzipper==0.4.0
+# pdf_to_docx
+pdf2docx==0.5.13

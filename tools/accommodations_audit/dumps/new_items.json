@@ -1,0 +1,988 @@
+[
+    {
+        "id": "166757",
+        "position": 1,
+        "points_possible": 5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 1: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "rce": true,
+                "essay": null,
+                "word_count": true,
+                "file_upload": false,
+                "spell_check": true,
+                "user_response": {
+                    "value": {}
+                },
+                "word_limit_max": null,
+                "word_limit_min": null,
+                "word_limit_enabled": false
+            },
+            "properties": {
+                "word_limit": false,
+                "spell_check": false,
+                "word_limit_max": 0,
+                "word_limit_min": 0,
+                "show_word_count": false,
+                "rich_content_editor": false
+            },
+            "scoring_data": {
+                "value": ""
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "None",
+            "interaction_type_slug": "essay",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "166758",
+        "position": 2,
+        "points_possible": 5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 2: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "rce": true,
+                "essay": null,
+                "word_count": true,
+                "file_upload": false,
+                "spell_check": true,
+                "user_response": {
+                    "value": {}
+                },
+                "word_limit_max": null,
+                "word_limit_min": null,
+                "word_limit_enabled": false
+            },
+            "properties": {
+                "word_limit": false,
+                "spell_check": false,
+                "word_limit_max": 0,
+                "word_limit_min": 0,
+                "show_word_count": false,
+                "rich_content_editor": false
+            },
+            "scoring_data": {
+                "value": ""
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "None",
+            "interaction_type_slug": "essay",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141929",
+        "position": 3,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 3: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "b62c31bf-dab1-4d5b-83fc-017b1abe2116",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 1</p>"
+                    },
+                    {
+                        "id": "82823327-0743-4ecd-bf7a-553fba201588",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 2</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "82823327-0743-4ecd-bf7a-553fba201588"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141931",
+        "position": 4,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 4: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "848e58fd-2ac7-4d0f-acaa-2d3b384c52a6",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 3</p>"
+                    },
+                    {
+                        "id": "d2c43cb0-8f4c-438e-8442-3f6f491331ed",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 4</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "d2c43cb0-8f4c-438e-8442-3f6f491331ed"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141934",
+        "position": 5,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 5: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "600babea-e312-4b6b-9fd8-1705b5ecadd2",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 5</p>"
+                    },
+                    {
+                        "id": "a75b26be-cbeb-42c7-99e6-b44bddd7952f",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 6</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "a75b26be-cbeb-42c7-99e6-b44bddd7952f"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141936",
+        "position": 6,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 6: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "52ebd9b2-49e9-48ea-ac8c-6a05d6201c48",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 7</p>"
+                    },
+                    {
+                        "id": "bf8c9de7-021d-4a9c-a360-b9266e9b3fbe",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 8</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "52ebd9b2-49e9-48ea-ac8c-6a05d6201c48"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141938",
+        "position": 7,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 7: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "38109564-0d79-4bf3-b08b-91e61f206f16",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 9</p>"
+                    },
+                    {
+                        "id": "2dfe870f-afe2-478f-9c09-cae7a46dd253",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 10</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "38109564-0d79-4bf3-b08b-91e61f206f16"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141940",
+        "position": 8,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 8: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "519ecede-43ad-43a6-a3fa-93bbafd5bec5",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 11</p>"
+                    },
+                    {
+                        "id": "54d9bbff-816d-4d1c-9873-21a5bb74dacb",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 12</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "54d9bbff-816d-4d1c-9873-21a5bb74dacb"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141942",
+        "position": 9,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 9: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "f54e0d05-45eb-4e5d-b0a2-7090b34f74ab",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 13</p>"
+                    },
+                    {
+                        "id": "e31b9e20-5ec2-4141-a8ce-f46082052098",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 14</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "e31b9e20-5ec2-4141-a8ce-f46082052098"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141944",
+        "position": 10,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 10: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "06ffa1ce-84d8-44c1-87c4-086accc0a913",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 15</p>"
+                    },
+                    {
+                        "id": "b29e0083-7cbb-490f-bef6-ab4220b0031a",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 16</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "06ffa1ce-84d8-44c1-87c4-086accc0a913"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141947",
+        "position": 11,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 11: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "9b858a2c-2a7a-4d02-bdbf-f9d251c72dfe",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 17</p>"
+                    },
+                    {
+                        "id": "4e5d89d6-459c-454f-ab26-f9de28da69c7",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 18</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "9b858a2c-2a7a-4d02-bdbf-f9d251c72dfe"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141949",
+        "position": 12,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 12: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "94b6a711-0f4a-45a8-8fb2-ff885a107373",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 19</p>"
+                    },
+                    {
+                        "id": "e5c247ad-5422-4cc9-a3b3-325cfc8a9760",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 20</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "e5c247ad-5422-4cc9-a3b3-325cfc8a9760"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141951",
+        "position": 13,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 13: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "9880b471-8a1e-49cf-9203-bbc88581447c",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 21</p>"
+                    },
+                    {
+                        "id": "a8f9592f-c4ad-4e85-adef-fafb9e92ea6f",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 22</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "a8f9592f-c4ad-4e85-adef-fafb9e92ea6f"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141955",
+        "position": 14,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 14: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "d72bd6f2-7eb6-4317-9060-228df8047276",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 23</p>"
+                    },
+                    {
+                        "id": "d14f429a-e71b-4026-8e20-be18d4dff5ba",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 24</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "d72bd6f2-7eb6-4317-9060-228df8047276"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141957",
+        "position": 15,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 15: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "0bde221c-ca3a-4942-95a1-60da4ab94e25",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 25</p>"
+                    },
+                    {
+                        "id": "809bdfe6-31c5-460d-b447-bc2737e12df2",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 26</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "0bde221c-ca3a-4942-95a1-60da4ab94e25"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141958",
+        "position": 16,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 16: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "f791aabf-5856-4383-938c-e59de0a90101",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 27</p>"
+                    },
+                    {
+                        "id": "309eb3b0-6080-4bd6-9caa-63fdee35641c",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 28</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "f791aabf-5856-4383-938c-e59de0a90101"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141960",
+        "position": 17,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 17: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "11b1e782-6651-48c9-9d0d-ce74e49857f5",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 29</p>"
+                    },
+                    {
+                        "id": "020f9579-626b-4a75-bfe9-4e14658cfb1e",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 30</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "11b1e782-6651-48c9-9d0d-ce74e49857f5"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141962",
+        "position": 18,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 18: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "4f5a4c59-7b80-4d00-b5fd-70ffbddc47f7",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 31</p>"
+                    },
+                    {
+                        "id": "3632cf4d-34fe-42f8-a1ef-47977fd2bf34",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 32</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "4f5a4c59-7b80-4d00-b5fd-70ffbddc47f7"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141966",
+        "position": 19,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 19: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "1ec0897b-228c-4866-82ab-1c98a3b9c0db",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 33</p>"
+                    },
+                    {
+                        "id": "c6ff5319-cdbf-410b-afde-9d34cce0c21b",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 34</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "c6ff5319-cdbf-410b-afde-9d34cce0c21b"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141967",
+        "position": 20,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 20: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "ae8c9c43-b668-4793-9134-b41ec60466d6",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 35</p>"
+                    },
+                    {
+                        "id": "d65d8864-cc07-44aa-8cd2-0194b7cf043e",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 36</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "d65d8864-cc07-44aa-8cd2-0194b7cf043e"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141968",
+        "position": 21,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 21: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "ff7bd976-e5c0-4fb5-b160-5e5ee3a7c3e0",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 37</p>"
+                    },
+                    {
+                        "id": "e268be8e-7a30-4e2d-82d3-2c5f02dfd314",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 38</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "ff7bd976-e5c0-4fb5-b160-5e5ee3a7c3e0"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    },
+    {
+        "id": "141969",
+        "position": 22,
+        "points_possible": 0.5,
+        "properties": {},
+        "entry_type": "Item",
+        "entry_editable": true,
+        "stimulus_quiz_entry_id": "",
+        "status": "immutable",
+        "entry": {
+            "title": "Question",
+            "item_body": "<p>Sample question 22: placeholder text.</p>",
+            "calculator_type": "none",
+            "interaction_data": {
+                "choices": [
+                    {
+                        "id": "01ed53df-969a-4958-af32-f7ea4242cd25",
+                        "position": 1,
+                        "item_body": "<p>Sample answer choice 39</p>"
+                    },
+                    {
+                        "id": "f4939e35-14a5-45ca-b8fb-c88256c0165f",
+                        "position": 2,
+                        "item_body": "<p>Sample answer choice 40</p>"
+                    }
+                ]
+            },
+            "properties": {
+                "shuffle_rules": {
+                    "choices": {
+                        "to_lock": [],
+                        "shuffled": false
+                    }
+                },
+                "vary_points_by_answer": false
+            },
+            "scoring_data": {
+                "value": "01ed53df-969a-4958-af32-f7ea4242cd25"
+            },
+            "answer_feedback": {},
+            "scoring_algorithm": "Equivalence",
+            "interaction_type_slug": "choice",
+            "feedback": {}
+        }
+    }
+]
