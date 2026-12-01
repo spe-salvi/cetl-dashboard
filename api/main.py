@@ -51,9 +51,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from api.routes.cache import router as cache_router
+from api.routes.demo import router as demo_router
 from api.routes.health import router as health_router
 from api.routes.terms import router as terms_router
-from elearning_shared import paths
+from elearning_shared import demo, paths
 from elearning_shared.cache import SqliteCache
 from elearning_shared.exceptions import ConfigError
 from elearning_shared.jobs import JobRegistry
@@ -79,8 +80,16 @@ async def lifespan(app: FastAPI):
     paths.clear_temp_dir()
 
     cache_path = paths.cache_path()
+    if demo.is_demo():
+        # The fake Canvas is rebuilt on every start, so last run's cached
+        # answers (a course published by the demo, say) would be stale.
+        logger.info("DEMO MODE: every Canvas call is answered by the built-in fake Canvas")
+        try:
+            cache_path.unlink(missing_ok=True)
+        except OSError as exc:   # e.g. another demo process still has it open (Windows)
+            logger.warning("Could not clear the demo cache (%s); it may show stale answers", exc)
     app.state.cache = SqliteCache(cache_path)
-    app.state.http = httpx.AsyncClient()
+    app.state.http = demo.http_client() if demo.is_demo() else httpx.AsyncClient()
     app.state.jobs = JobRegistry()
     app.state.canvas = None  # created lazily by get_canvas
 
@@ -120,10 +129,23 @@ async def config_error_handler(request: Request, exc: ConfigError) -> JSONRespon
     )
 
 
+@app.middleware("http")
+async def demo_unavailable_tools(request: Request, call_next):
+    """In demo mode, refuse to start the tools that need a real browser login to Canvas."""
+    if demo.is_demo() and request.method == "POST":
+        parts = request.url.path.split("/")
+        tool = parts[2] if len(parts) > 2 and parts[1] == "api" else ""
+        if tool in demo.UNAVAILABLE:
+            return JSONResponse(status_code=503, content={
+                "detail": f"Not available in the demo. {demo.UNAVAILABLE[tool]}", "error": "DemoUnavailable"})
+    return await call_next(request)
+
+
 # Shell-level routes
 app.include_router(health_router)
 app.include_router(cache_router)
 app.include_router(terms_router)
+app.include_router(demo_router)
 
 # Tool routers — one line per tool as they migrate:
 from tools.accommodations_audit.routes import router as accommodations_audit_router  # noqa: E402

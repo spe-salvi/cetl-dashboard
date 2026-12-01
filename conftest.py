@@ -19,6 +19,8 @@ from pathlib import Path
 # Runs at import, before any test module imports elearning_shared.config.
 _REAL_ENV_FILE = os.environ.get("CETL_ENV_FILE") or str(Path(__file__).parent / ".env")
 os.environ["CETL_ENV_FILE"] = os.devnull
+# Tests use their own fakes; demo mode (DEMO_MODE=1) must never leak in.
+os.environ.pop("DEMO_MODE", None)
 
 
 def pytest_configure(config):

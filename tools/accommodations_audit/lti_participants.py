@@ -198,3 +198,25 @@ class LtiParticipantProvider:
             )
         self._token_session = session
         return session
+
+
+class DemoParticipantSource:
+    """
+    Demo mode's stand-in for ``LtiParticipantProvider``: New Quiz
+    participants come from the demo's fake Canvas, with no browser login.
+    Same ``list_participants`` / ``close`` interface.
+    """
+
+    async def close(self) -> None:
+        """Nothing to close."""
+
+    async def list_participants(
+        self, *, canvas_assignment_id: int, course_id: int | None = None
+    ) -> list[dict]:
+        """The fake New Quiz's participant records (empty for an unknown quiz)."""
+        from elearning_shared import demo
+
+        world = demo.get_fake_canvas().world
+        if course_id is None or course_id not in world.courses:
+            return []
+        return world.content(course_id).participants.get(int(canvas_assignment_id), [])

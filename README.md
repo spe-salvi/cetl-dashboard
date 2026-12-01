@@ -13,6 +13,34 @@ stream progress to the browser; results download as Excel/CSV/ZIP files.
 > placeholders, and every sample of Canvas data is anonymized. Nothing here
 > can reach a real Canvas instance without your own `.env`.
 
+### Try it: demo mode
+
+Run the whole dashboard with no Canvas account. Demo mode answers every
+Canvas call from a built-in fake university (about 200 made-up people and
+120 courses across five terms), so 18 of the 20 tools run end to end:
+reports fill with plausible results, and the tools that write to Canvas
+change the fake instead. A restart resets it. Gradebook Export and Teacher
+Activity Report need a real browser login to Canvas and explain that on their
+pages. See [Demo mode](#demo-mode) for how it works.
+
+    git clone https://github.com/spe-salvi/cetl-dashboard.git
+    cd cetl-dashboard
+    py -3.11 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+    cd frontend; npm install; cd ..
+
+Then, in two PowerShell windows at the repo root:
+
+    $env:DEMO_MODE = "1"; $env:PYTHONPATH = "shared"
+    .\.venv\Scripts\python.exe -m uvicorn api.main:app
+
+    cd frontend; npm run dev
+
+Open `http://localhost:5173`. The banner under the header links to sample
+files for the tools that take an upload (the CAS report, the GK parent export,
+LPI Management's three files). (macOS/Linux: `DEMO_MODE=1 PYTHONPATH=shared
+.venv/bin/python -m uvicorn api.main:app`.)
+
 ### Highlights
 
 - **20 tools, one shell.** Each tool is a self-contained package (router,
@@ -30,7 +58,8 @@ stream progress to the browser; results download as Excel/CSV/ZIP files.
 - **Safe writes.** Tools that change Canvas have dry runs, previews and
   rollback files.
 - **Tested.** About 2,700 backend tests (pytest) and 700 frontend tests
-  (Vitest + Testing Library), all against fake Canvas data.
+  (Vitest + Testing Library), all against fake Canvas data. Demo mode has
+  its own end-to-end tests that run every tool against the fake Canvas.
 - **Deployed with scripts.** `deploy/` installs the app as a Windows service
   behind IIS and pulls updates from `main` automatically (`DEPLOYMENT.md`).
 
@@ -157,6 +186,37 @@ any running job and forgets finished results (they're kept in memory only).
 
 `npm run build` produces `frontend/dist/` for deployment; you don't need it
 locally.
+
+## Demo mode
+
+`DEMO_MODE=1` (in the environment or `.env`) runs every tool against a fake
+Canvas instead of a real one. It needs no token and makes no network calls.
+
+- **Where it lives:** `shared/elearning_shared/demo/`. `world.py` generates the
+  fake university from fixed seeds (so it looks the same on every run):
+  terms, sub-accounts, faculty and students, courses with SIS IDs in the
+  real naming scheme, enrollments, and per-course tabs, modules, pages,
+  files, assignments, Classic and New Quizzes, submissions and analytics.
+  The Accommodations Audit's sample course is the anonymized Canvas data in
+  `tools/accommodations_audit/dumps/`. `fake_canvas.py` serves the Canvas
+  REST endpoints the tools call. `samples.py` builds the upload files
+  (offered by the banner and at `/api/demo/samples/<name>`).
+- **How it plugs in:** three small hooks, nothing tool-specific.
+  `elearning_shared.config` calls `demo.apply_demo_env()`, which overwrites
+  the Canvas URL, token and account ID, so a real token in `.env` is never
+  used, and moves all data to `.demo-data/`. `CanvasClient` and the app's
+  shared `httpx` client get an `httpx.MockTransport` that routes every
+  request to the fake. `api/main.py` turns away runs of the tools that
+  need a real browser login and serves `/api/demo` for the banner. The
+  Accommodations Audit reads New Quiz extra time from the fake instead of
+  the New Quiz LTI service (`DemoParticipantSource`).
+- **Writes:** Publish Courses, Delete Inactive Enrollments, the portfolio
+  tools and Upload Blank Submissions change the fake in memory. Restarting
+  the backend starts over (the demo cache is cleared at startup).
+- **Not in the demo:** Gradebook Export and Teacher Activity Report (they
+  scrape Canvas's web pages through a signed-in browser).
+- **Tests:** `tests/api/test_demo_mode.py` runs every tool end to end in
+  demo mode. Everywhere else the test suite forces demo mode off.
 
 ## Testing
 

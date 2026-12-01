@@ -43,3 +43,6 @@ dist/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Demo mode data folder (DEMO_MODE=1)
+.demo-data/

@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import Header    from './shared/components/Header.jsx'
 import Nav       from './shared/components/Nav.jsx'
 import HomePage  from './shared/components/HomePage.jsx'
+import DemoBanner, { DemoUnavailable, useDemoInfo } from './shared/components/DemoBanner.jsx'
 import styles    from './App.module.css'
 
 /**
@@ -157,12 +158,16 @@ const TOOLS = [
 
 /**
  * The dashboard shell: header, sidebar nav and the routed page. Each tool in
- * TOOLS gets a route at its path; unknown URLs redirect home.
+ * TOOLS gets a route at its path; unknown URLs redirect home. In demo mode
+ * (DEMO_MODE=1 on the backend) a banner says so, and tools that can't run
+ * against the fake Canvas say why at the top of their page.
  */
 export default function App() {
+  const demo = useDemoInfo()
   return (
     <div className={styles.app}>
       <Header />
+      <DemoBanner info={demo} />
       <div className={styles.layout}>
         <Nav tools={TOOLS} />
         <main className={styles.main}>
@@ -172,7 +177,12 @@ export default function App() {
               <Route
                 key={t.slug}
                 path={t.path}
-                element={<t.component />}
+                element={
+                  <>
+                    <DemoUnavailable reason={demo?.unavailable?.[t.slug]} />
+                    <t.component />
+                  </>
+                }
               />
             ))}
             <Route path="*" element={<Navigate to="/" replace />} />

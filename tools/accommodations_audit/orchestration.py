@@ -38,6 +38,7 @@ import time
 from collections import defaultdict
 from typing import Any
 
+from elearning_shared import demo
 from elearning_shared.cache import RequestCache, SqliteCache
 from elearning_shared.clients.canvas_client import CanvasClient
 from elearning_shared.config import settings
@@ -48,7 +49,7 @@ from tools.accommodations_audit.enrichment import Enricher
 from tools.accommodations_audit.extensions import extension_rows
 from tools.accommodations_audit.split_tests import assigned_only_to, catalog_entry
 from tools.accommodations_audit.lti_id_cache import LtiIdCache
-from tools.accommodations_audit.lti_participants import LtiParticipantProvider
+from tools.accommodations_audit.lti_participants import DemoParticipantSource, LtiParticipantProvider
 from tools.accommodations_audit import report_store
 from tools.accommodations_audit.report_scope import (
     MODE_COURSE, MODE_REPORT, MODE_TERM, MODE_USER,
@@ -254,6 +255,21 @@ def _filter_reportable_rows(rows: list) -> list:
     return filtered
 
 
+def _participant_source(canvas, cache):
+    """
+    Where New Quiz participants (and their extra time) come from: the New
+    Quiz LTI service through a browser login, or, in demo mode, the fake
+    Canvas (no browser).
+    """
+    if demo.is_demo():
+        return DemoParticipantSource()
+    return LtiParticipantProvider(
+        http=canvas.http_client,
+        canvas_base_url=settings.canvas_base_url,
+        lti_id_cache=LtiIdCache(cache),
+    )
+
+
 async def run_audit(
     job: Job,
     request_data: dict[str, Any],
@@ -329,15 +345,7 @@ async def _run_audit(
     # the "new" engine + extra-time combination needs an LTI participant
     # source. Without one, every new quiz reads as having zero participants.
     needs_lti = "new" in engines and AccommodationType.EXTRA_TIME in types
-    participant_source = (
-        LtiParticipantProvider(
-            http=canvas.http_client,
-            canvas_base_url=settings.canvas_base_url,
-            lti_id_cache=LtiIdCache(cache),
-        )
-        if needs_lti
-        else None
-    )
+    participant_source = _participant_source(canvas, cache) if needs_lti else None
 
     if participant_source is not None:
         cleanups.append(participant_source.close)
@@ -621,11 +629,7 @@ async def _run_extensions_report(
 
     participant_source = None
     if "new" in engines:
-        participant_source = LtiParticipantProvider(
-            http=canvas.http_client,
-            canvas_base_url=settings.canvas_base_url,
-            lti_id_cache=LtiIdCache(cache),
-        )
+        participant_source = _participant_source(canvas, cache)
         cleanups.append(participant_source.close)
 
     repo = CanvasRepo(

@@ -85,11 +85,16 @@ from enum import Enum
 
 from dotenv import load_dotenv
 
+from elearning_shared.demo import apply_demo_env
 from elearning_shared.exceptions import ConfigError
 
 # CETL_ENV_FILE points at a .env kept outside the code folder (on the
 # server); unset, python-dotenv finds the .env next to the code as before.
 load_dotenv(os.environ.get("CETL_ENV_FILE") or None)
+
+# DEMO_MODE=1 swaps in demo Canvas settings and a separate data folder
+# (see elearning_shared.demo). It runs after .env so it wins over it.
+apply_demo_env()
 
 
 class CanvasEnv(str, Enum):

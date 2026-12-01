@@ -65,6 +65,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
+from elearning_shared import demo
 from elearning_shared.cache import CANVAS_TTLS, Cache, RequestCache
 from elearning_shared.clients.retry import retryable
 from elearning_shared.exceptions import CanvasApiError, RateLimitError
@@ -164,6 +165,8 @@ class CanvasClient:
         # If the caller supplied an httpx client we borrow it and leave
         # it open on close(). Otherwise we own and manage our own.
         self._owned_client = http_client is None
+        if http_client is None and demo.is_demo():
+            http_client = demo.http_client()   # DEMO_MODE: answered by the fake Canvas
         self._http = http_client or httpx.AsyncClient()
 
         self.request_count: int = 0
