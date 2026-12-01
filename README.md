@@ -218,6 +218,29 @@ Canvas instead of a real one. It needs no token and makes no network calls.
 - **Tests:** `tests/api/test_demo_mode.py` runs every tool end to end in
   demo mode. Everywhere else the test suite forces demo mode off.
 
+### Live demo on Render
+
+The `Dockerfile` builds the whole demo as one container: Node builds the
+React app, then FastAPI serves both `/api` and the built pages
+(`SERVE_FRONTEND=1`, see `api/frontend.py`). `DEMO_MODE` is baked into the
+image, so it holds no Canvas credentials and can't reach a real Canvas.
+`render.yaml` is a Render Blueprint for it.
+
+1. In Render: **New > Blueprint**, connect this GitHub repository, and apply.
+   Render builds the image (a few minutes) and gives the service a
+   `*.onrender.com` URL. `/health` is the health check.
+2. Every push to `main` redeploys.
+
+On the free plan the service sleeps after about 15 minutes without visits,
+and the next visit takes up to a minute to wake it. Every wake-up or
+redeploy is a fresh start, so the fake data resets. Because the demo is
+public, uploads are capped at 10 MB in demo mode. Locally, the same image
+runs with `docker build -t cetl-dashboard-demo .` and
+`docker run -p 8000:8000 cetl-dashboard-demo`.
+
+The campus server does not use any of this: there, IIS serves the frontend
+and the backend runs as a Windows service (`DEPLOYMENT.md`).
+
 ## Testing
 
 There is no automatic testing on GitLab, and once the server's automatic updates are

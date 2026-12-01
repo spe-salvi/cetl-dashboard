@@ -81,9 +81,11 @@ async def lifespan(app: FastAPI):
 
     cache_path = paths.cache_path()
     if demo.is_demo():
+        logger.info("DEMO MODE: every Canvas call is answered by the built-in fake Canvas")
+    if demo.is_demo() and demo.DEMO_DATA_DIR.resolve() in cache_path.resolve().parents:
         # The fake Canvas is rebuilt on every start, so last run's cached
         # answers (a course published by the demo, say) would be stale.
-        logger.info("DEMO MODE: every Canvas call is answered by the built-in fake Canvas")
+        # Only ever the demo's own cache: never a real one.
         try:
             cache_path.unlink(missing_ok=True)
         except OSError as exc:   # e.g. another demo process still has it open (Windows)
@@ -129,10 +131,22 @@ async def config_error_handler(request: Request, exc: ConfigError) -> JSONRespon
     )
 
 
+# Uploads in demo mode (a public site) are sample files; nothing needs more than this.
+DEMO_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
 @app.middleware("http")
-async def demo_unavailable_tools(request: Request, call_next):
-    """In demo mode, refuse to start the tools that need a real browser login to Canvas."""
+async def demo_guards(request: Request, call_next):
+    """
+    In demo mode, refuse to start the tools that need a real browser login
+    to Canvas, and turn away oversized uploads (the demo may be public).
+    """
     if demo.is_demo() and request.method == "POST":
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > DEMO_MAX_UPLOAD_BYTES:
+            return JSONResponse(status_code=413, content={
+                "detail": f"The demo accepts uploads up to {DEMO_MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                "error": "DemoUploadTooLarge"})
         parts = request.url.path.split("/")
         tool = parts[2] if len(parts) > 2 and parts[1] == "api" else ""
         if tool in demo.UNAVAILABLE:
@@ -207,3 +221,11 @@ app.include_router(upload_blanks_router)
 
 from tools.gk_student_activity.routes import router as gk_student_activity_router  # noqa: E402
 app.include_router(gk_student_activity_router)
+
+
+# Single-service hosting (the Render demo): serve the built frontend too.
+# Must come after every API router so /api, /health and /docs win.
+from api.frontend import frontend_dist, mount_frontend  # noqa: E402
+
+if (_dist := frontend_dist()) is not None:
+    mount_frontend(app, _dist)

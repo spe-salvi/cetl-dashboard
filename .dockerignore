@@ -1,0 +1,17 @@
+# Keep the demo image small and free of anything local or private.
+.git
+.venv
+.env
+.demo-data
+**/node_modules
+**/__pycache__
+**/tests
+frontend/dist
+data
+logs
+cache.db
+*.csv
+*.xlsx
+*.zip
+docs
+deploy
