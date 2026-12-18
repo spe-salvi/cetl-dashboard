@@ -81,7 +81,7 @@ describe('DeleteInactiveForm', () => {
     await pickTerm(user)
     await user.click(screen.getByRole('button', { name: 'Preview (dry run)' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { term_key: 'orgs', dry_run: true, concurrency: 20 },
+      { term_key: 'orgs', dry_run: true },
       expect.any(Function),
     )
   })
@@ -116,7 +116,7 @@ describe('DeleteInactiveForm', () => {
     await user.type(screen.getByLabelText('Type DELETE to confirm'), ' delete ')
     await user.click(screen.getByRole('button', { name: 'Delete inactive enrollments' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { term_key: 'orgs', dry_run: false, concurrency: 20 },
+      { term_key: 'orgs', dry_run: false },
       expect.any(Function),
     )
   })
@@ -145,21 +145,14 @@ describe('DeleteInactiveForm', () => {
     await user.type(screen.getByLabelText(/Cutoff/), '  2026-05-12  ')
     await user.click(screen.getByRole('button', { name: 'Preview (dry run)' }))
     expect(onSubmit.mock.calls[0][0]).toEqual({
-      term_key: 'orgs', dry_run: true, concurrency: 20, cutoff: '2026-05-12',
+      term_key: 'orgs', dry_run: true, cutoff: '2026-05-12',
     })
   })
 
-  it('rejects a concurrency outside 1–50', async () => {
+  it('has no concurrency input', () => {
     mockTermsFetch()
-    const user = userEvent.setup()
-    const { onSubmit } = renderForm()
-    await pickTerm(user)
-    const concurrency = screen.getByLabelText('Concurrency')
-    await user.clear(concurrency)
-    await user.type(concurrency, '99')
-    fireEvent.submit(concurrency.closest('form'))
-    expect(screen.getByText('Concurrency must be between 1 and 50.')).toBeInTheDocument()
-    expect(onSubmit).not.toHaveBeenCalled()
+    renderForm()
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
   })
 
   it('shows Running and an Abort button while a run is in progress', async () => {

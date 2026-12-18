@@ -46,8 +46,6 @@ Form inputs:
 - **Terms**: pick one or more terms by name (for example "Spring 2027") from
   the dropdown; each appears as a chip you can remove. At least one is
   required. The form sends the numeric term IDs.
-- **Concurrency** (under "advanced options", default 20, range 1–100): how
-  many courses are checked at the same time. Lower it if Canvas is under load.
 
 While it runs, a progress bar updates about every 5% of courses. When it
 finishes you get:
@@ -67,7 +65,7 @@ All paths are under `/api/canvas_tab_auditor`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `` | Start an audit. Body: `{tool_name, term_ids, concurrency?}`. Returns `202 {job_id}`; `422` on invalid input |
+| POST | `` | Start an audit. Body: `{tool_name, term_ids}`. Returns `202 {job_id}`; `422` on invalid input |
 | GET | `/{job_id}` | Job status snapshot; result `rows` collapsed to `row_count` |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, then `result` / `error` / `cancelled` |
 | GET | `/{job_id}/rows` | Finished rows as JSON (`409` until the job succeeds) |
@@ -86,8 +84,6 @@ The tool has no settings of its own. It uses the shared settings from
 | `CANVAS_BASE_URL`, `CANVAS_TOKEN` (or the `CANVAS_ENV`-selected pair) | Canvas connection, injected via `get_canvas` |
 | `CANVAS_ACCOUNT_ID` | The account whose courses are listed. Required |
 
-Per-request: `concurrency` (default 20).
-
 ## How it works
 
 1. `routes.start_audit` validates the body (`schemas.AuditRequest`) and
@@ -99,7 +95,7 @@ Per-request: `concurrency` (default 20).
    `enrollment_term_id` is in `term_ids`. Missing SIS ID, name, or code
    become `N/A` / `Unknown` / `N/A`.
 3. `TabAuditService.audit_courses` checks each course with
-   `GET /api/v1/courses/{id}/tabs` (all pages). At most `concurrency`
+   `GET /api/v1/courses/{id}/tabs` (all pages). At most 20
    checks run at once, under an `asyncio.Semaphore`. A course counts as
    **Yes** if any tab's `label` equals the tool name exactly. If the
    check fails (a Canvas 4xx/5xx, a rate limit, or a network timeout,

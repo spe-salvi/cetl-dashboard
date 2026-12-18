@@ -97,7 +97,7 @@ def test_demo_env_does_nothing_when_off(monkeypatch):
 def test_demo_info_lists_unavailable_tools_and_samples(client):
     info = client.get("/api/demo").json()
     assert info["demo"] is True
-    assert set(info["unavailable"]) == {"gradebook_export", "teacher_activity_report"}
+    assert set(info["unavailable"]) == {"gradebook_export", "teacher_activity_report", "catechism_assessment"}
     names = {s["name"] for s in info["samples"]}
     assert {"cas_report.xlsx", "gk_parents.csv", "lpi_section_master.xlsx"} <= names
 
@@ -109,11 +109,17 @@ def test_demo_info_off_by_default():
         assert c.get("/api/demo/samples/cas_report.xlsx").status_code == 404
 
 
-@pytest.mark.parametrize("tool", ["gradebook_export", "teacher_activity_report"])
+@pytest.mark.parametrize("tool", ["gradebook_export", "teacher_activity_report", "catechism_assessment"])
 def test_browser_login_tools_are_refused_with_a_reason(client, tool):
     r = client.post(f"/api/{tool}", json={"term_id": 121, "archive_password": "x"})
     assert r.status_code == 503
     assert r.json()["detail"].startswith("Not available in the demo.")
+
+
+def test_respondus_update_is_refused_but_its_audit_runs(client):
+    r = client.post("/api/respondus_settings/plan", json={"term_ids": [121]})
+    assert r.status_code == 503
+    assert "source course" in r.json()["detail"]
 
 
 def test_terms_come_from_the_fake_canvas(client):
@@ -125,7 +131,7 @@ def test_terms_come_from_the_fake_canvas(client):
     ("/api/canvas_tab_auditor", {"tool_name": "LockDown Browser", "term_ids": [121]}, "rows", 30),
     ("/api/users_without_sis_id", {"verify_logins": True}, "rows", 3),
     ("/api/ms_lti_report", {"term_id": 121}, "rows", 1),
-    ("/api/respondus_settings", {"term_ids": [121]}, "rows", 30),
+    ("/api/respondus_settings", {"term_ids": [121], "delivery": "all"}, "rows", 30),
     ("/api/tii_clarity_courses", {"terms": [121]}, "rows", 1),
     ("/api/canvas_string_search", {"search_type": "library",
                                    "course_sis_ids": ["202610-HST-106-A", "202610-PSY-105-A", "202610-THE-115-A"]},

@@ -88,7 +88,8 @@
 
 /* Table */
 .tableWrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 70vh;
   border: 1px solid var(--border-light);
   border-top: none;
 }
@@ -152,6 +153,12 @@
 
 .dim   { color: var(--text-muted); font-size: 0.8125rem; }
 .dash  { color: var(--border); }
+
+.link {
+  color: var(--navy-light);
+  text-decoration: none;
+}
+.link:hover { text-decoration: underline; }
 
 .empty {
   padding: 2rem;

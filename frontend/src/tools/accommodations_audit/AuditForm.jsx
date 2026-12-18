@@ -59,6 +59,9 @@ export default function AuditForm({
       return 'Enter at least one scope field.'
     if (hasQuiz && !hasCourse)
       return 'Quiz requires a course.'
+    // A course name is searched within one term (every semester has a CHM-115).
+    if (hasCourse && !hasTerm && !/^[+-]?\d+$/.test(scope.course.trim()))
+      return "A course name needs a term. Enter the term, or the course's Canvas ID."
     if (isComparison && types.length === 0)
       return 'Select at least one accommodation type.'
     return ''
@@ -90,7 +93,7 @@ export default function AuditForm({
       <div className={styles.grid}>
         {[
           { key: 'term',   label: 'Term',   placeholder: '117  or  "Spring 2026"' },
-          { key: 'course', label: 'Course', placeholder: '12977  or  "CHM-115"' },
+          { key: 'course', label: 'Course', placeholder: '12977  or  "CHM-115" (with a term)' },
           { key: 'quiz',   label: 'Quiz',   placeholder: '48379  or  "Midterm"' },
           { key: 'user',   label: 'User',   placeholder: '99118  or  "Testerson"' },
         ].map(({ key, label, placeholder }) => (
@@ -124,9 +127,9 @@ export default function AuditForm({
 
       {isComparison && hasReport && (
         <p className={styles.scopeHint}>
-          {termOnly && !sweepTerm && 'Will check the courses listed in the CAS report for this term.'}
+          {termOnly && !sweepTerm && 'Will check the courses listed in the Center for Student Success report for this term.'}
           {termOnly && sweepTerm && 'Will check every course in the term.'}
-          {narrowed && 'Searching only what you entered — just the matching part of the CAS report is compared.'}
+          {narrowed && 'Searching only what you entered — just the matching part of the Center for Student Success report is compared.'}
         </p>
       )}
 

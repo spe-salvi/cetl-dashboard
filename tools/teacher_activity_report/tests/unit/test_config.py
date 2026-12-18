@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from elearning_shared.exceptions import ConfigError
 from tools.teacher_activity_report.config import (
     DEFAULT_COMMENT_WORKERS,
     DEFAULT_MAX_WORKERS,
@@ -17,32 +16,9 @@ from tools.teacher_activity_report.config import (
 def _clean_env(monkeypatch):
     """Remove this tool's env vars so each test starts from the defaults."""
     for key in (
-        "CANVAS_BASE_URL_BETA", "CANVAS_TOKEN_BETA",
         "TAR_SEARCH_TERM", "TAR_MAX_WORKERS", "TAR_COMMENT_WORKERS",
     ):
         monkeypatch.delenv(key, raising=False)
-
-
-class TestBetaCredentials:
-    def test_missing_beta_url_raises(self):
-        """Asking for the beta URL when it isn't set raises ConfigError."""
-        with pytest.raises(ConfigError):
-            TeacherActivitySettings().canvas_base_url_beta
-
-    def test_reads_beta_url(self, monkeypatch):
-        """The beta URL is read with any trailing slash removed."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test/")
-        assert TeacherActivitySettings().canvas_base_url_beta == "https://beta.canvas.test"
-
-    def test_missing_beta_token_raises(self):
-        """Asking for the beta token when it isn't set raises ConfigError."""
-        with pytest.raises(ConfigError):
-            TeacherActivitySettings().canvas_token_beta
-
-    def test_reads_beta_token(self, monkeypatch):
-        """The beta token is read as-is."""
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "tok123")
-        assert TeacherActivitySettings().canvas_token_beta == "tok123"
 
 
 class TestSearchTermAndWorkers:

@@ -73,6 +73,14 @@ class AccommodationRepo(Protocol):
         """
         ...
 
+    async def list_student_sections(self, *, course_id: int) -> dict[int, frozenset[int]]:
+        """
+        The course's students: Canvas user ID -> the IDs of the sections
+        they're enrolled in. Used to find the dates a student's section gets
+        when a quiz has dates set per section.
+        """
+        ...
+
     async def list_submissions(
         self, *, course_id: int, quiz_id: int, engine: str
     ) -> list[Submission]:

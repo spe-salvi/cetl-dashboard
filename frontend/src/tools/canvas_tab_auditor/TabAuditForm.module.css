@@ -4,12 +4,6 @@
   gap: 1.25rem;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.875rem;
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -25,7 +19,7 @@
 }
 
 .input {
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: 0.875rem;
   padding: 0.625rem 0.75rem;
   background: var(--white);
@@ -54,19 +48,6 @@
   color: var(--text-muted);
   margin: 0;
 }
-
-.advancedToggle {
-  align-self: flex-start;
-  font-family: var(--font-body);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  background: none;
-  border: none;
-  color: var(--navy);
-  cursor: pointer;
-  padding: 0;
-}
-.advancedToggle:hover { text-decoration: underline; }
 
 .error {
   font-size: 0.8125rem;

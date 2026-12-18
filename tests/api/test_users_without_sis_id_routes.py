@@ -91,19 +91,7 @@ class TestPostValidation:
     def test_defaults_passed_to_pipeline(self, client, stub_work, registry):
         """An empty body reaches the pipeline with the documented defaults filled in."""
         _finished_job(client, registry)
-        assert stub_work[0] == {"account_id": None, "verify_logins": True, "concurrency": 20}
-
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency above 50 is rejected."""
-        response = client.post(
-            "/api/users_without_sis_id", json={"concurrency": 999},
-        )
-        assert response.status_code == 422
-
-    def test_concurrency_zero_returns_422(self, client, stub_work):
-        """Concurrency below 1 is rejected."""
-        response = client.post("/api/users_without_sis_id", json={"concurrency": 0})
-        assert response.status_code == 422
+        assert stub_work[0] == {"account_id": None, "verify_logins": True}
 
     def test_non_numeric_account_id_returns_422(self, client, stub_work):
         """A non-numeric account id is rejected with a pydantic error list."""

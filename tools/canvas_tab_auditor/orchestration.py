@@ -45,11 +45,8 @@ async def run_tab_audit(
 
     tool_name = request_data["tool_name"]
     term_ids = request_data.get("term_ids")
-    concurrency = request_data.get("concurrency", 20)
 
-    svc = TabAuditService(
-        canvas, account_id=settings.canvas_account_id, concurrency=concurrency,
-    )
+    svc = TabAuditService(canvas, account_id=settings.canvas_account_id)
 
     job.emit("start", message="Fetching courses...")
     courses = await svc.list_courses(term_ids)

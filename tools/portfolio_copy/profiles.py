@@ -27,7 +27,7 @@ GET /api/v1/accounts/:id/sub_accounts.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Literal, Optional
 
 from tools.portfolio_copy.exceptions import UnknownProfileError
@@ -57,6 +57,42 @@ class CopyProfile:
     name_transform: Callable[[str], str]
     source_sub_accounts: Optional[dict[str, int]] = None
     root_account_id: Optional[int] = None
+    # Profiles whose leading "P-" a run may swap for another prefix (see
+    # with_code_prefix) set this to the prefix their codes keep by default,
+    # which the form shows and pre-fills. None = the code format is fixed.
+    default_code_prefix: Optional[str] = None
+    # Added to the end of every new course code, with or without a custom
+    # prefix (Tenure & Promotion's '-R').
+    code_suffix: str = ""
+    # Whether a run may use overwrite: delete old destination courses whose
+    # code matches a new copy's, once that copy has succeeded.
+    supports_overwrite: bool = False
+
+
+def prefixed_code_transform(prefix: str, suffix: str = "") -> Callable[[str], str]:
+    """
+    A code transform that swaps a leading 'P-' for `prefix` and appends
+    `suffix`: with 'FA-', 'P-SMITH-PORT' -> 'FA-SMITH-PORT'; with 'TP-'
+    and '-R', 'P-SMITH-PORT' -> 'TP-SMITH-PORT-R'. A code not starting
+    with 'P-' just gets `prefix` prepended as-is.
+    """
+    def transform(original_code: str) -> str:
+        stripped = original_code[2:] if original_code.startswith("P-") else original_code
+        return f"{prefix}{stripped}{suffix}"
+
+    return transform
+
+
+def with_code_prefix(profile: CopyProfile, prefix: str) -> CopyProfile:
+    """
+    A copy of `profile` whose new course codes use `prefix` instead of its
+    default (the profile's code_suffix is kept). Only for profiles that
+    have a default_code_prefix; the shared module-level profile is left
+    unchanged.
+    """
+    if profile.default_code_prefix is None:
+        raise ValueError(f"The '{profile.key}' profile does not take a course code prefix.")
+    return replace(profile, code_transform=prefixed_code_transform(prefix, profile.code_suffix))
 
 
 # ---------------------------------------------------------------------------
@@ -64,9 +100,12 @@ class CopyProfile:
 # ---------------------------------------------------------------------------
 
 def _faculty_awards_code(original_code: str) -> str:
-    """'P-SMITH-PORT' -> 'FA-SMITH-PORT'. Any code not starting with 'P-' just gets 'FA-' prepended as-is."""
-    stripped = original_code[2:] if original_code.startswith("P-") else original_code
-    return f"FA-{stripped}"
+    """
+    By default Faculty Awards copies keep the source code unchanged
+    ('P-SMITH-PORT' stays 'P-SMITH-PORT'). A run can swap the 'P-' for
+    another prefix with with_code_prefix.
+    """
+    return original_code
 
 
 def _faculty_awards_name(original_name: str) -> str:
@@ -81,6 +120,7 @@ FACULTY_AWARDS = CopyProfile(
     dest_sub_account_id=362,
     code_transform=_faculty_awards_code,
     name_transform=_faculty_awards_name,
+    default_code_prefix="P-",
     source_sub_accounts={
         "HSS Portfolios": 213,
         "Natural and Applied Science Portfolios": 215,
@@ -96,11 +136,11 @@ FACULTY_AWARDS = CopyProfile(
 
 def _tenure_promotion_code(original_code: str) -> str:
     """
-    'P-SMITH-PORT' -> 'SMITH-PORT-R'. Always strips the first 2
-    characters and appends '-R', regardless of what those 2 characters
-    are — Python slicing is safe at any length, including 0 or 1 chars.
+    By default the source code is kept, 'P-' included, and '-R' is
+    appended: 'P-SMITH-PORT' -> 'P-SMITH-PORT-R'. A run can swap the
+    'P-' for another prefix with with_code_prefix.
     """
-    return f"{original_code[2:]}-R"
+    return f"{original_code}-R"
 
 
 def _tenure_promotion_name(original_name: str) -> str:
@@ -115,6 +155,9 @@ TENURE_PROMOTION = CopyProfile(
     dest_sub_account_id=368,
     code_transform=_tenure_promotion_code,
     name_transform=_tenure_promotion_name,
+    default_code_prefix="P-",
+    code_suffix="-R",
+    supports_overwrite=True,
     root_account_id=1,
 )
 

@@ -11,6 +11,22 @@ Mounted at ``/api/respondus_settings``. Endpoints:
   per course — the errors and items sheets are large and detailed
   enough that they're download-only, not exposed as a JSON endpoint)
 - ``GET /{job_id}/download``— Excel file download (Errors/Items/Course Summary)
+
+The update (see ``update``):
+
+- ``POST /plan``            — Prepare: read the courses and work out the changes (no writes)
+- ``GET /{job_id}/plan``    — the prepared plan
+- ``POST /apply``           — Apply a prepared plan, minus any courses left out
+- ``GET /{job_id}/outcome`` — what Apply did, step by step
+
+Only Apply changes Canvas. A plan can be applied once, within an hour of
+being prepared.
+
+- ``GET /instances``        — the Canvas instances a run can use (Live, Beta, Test)
+
+An audit and Prepare take ``instance`` (default ``"live"``); Apply always
+uses the instance its plan was prepared on (see
+``elearning_shared.canvas_instances``). Each result carries ``instance``.
 """
 
 from __future__ import annotations
@@ -18,20 +34,159 @@ from __future__ import annotations
 import io
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from api.dependencies import get_canvas, get_job_registry
+from elearning_shared import canvas_instances as instances
 from elearning_shared.clients.canvas_client import CanvasClient
 from elearning_shared.jobs import JobRegistry, JobStatus
 
 from tools.respondus_settings.orchestration import run_respondus_audit
-from tools.respondus_settings.schemas import AuditRequest, JobCreated, SummaryRowResponse
+from tools.respondus_settings.schemas import (
+    ApplyRequest,
+    AuditRequest,
+    JobCreated,
+    PlanRequest,
+    SummaryRowResponse,
+)
+from tools.respondus_settings.update import resolve_courses, run_respondus_apply, run_respondus_plan
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/respondus_settings", tags=["respondus_settings"])
+
+# A plan older than this is stale: courses may have changed. (Apply re-reads
+# each course anyway; this keeps what the person looked over close to it.)
+PLAN_MAX_AGE = timedelta(hours=1)
+
+
+def _finished_job(registry: JobRegistry, job_id: str):
+    """The job, or 404 if unknown / 409 if it hasn't succeeded."""
+    job = registry.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status != JobStatus.SUCCEEDED:
+        raise HTTPException(status_code=409, detail=f"Job is not complete (status: {job.status.value})")
+    return job
+
+
+def _audit_result(registry: JobRegistry, job_id: str) -> dict:
+    """A finished audit's result; 409 for a Prepare or Apply job."""
+    result = _finished_job(registry, job_id).result or {}
+    if result.get("kind"):
+        raise HTTPException(status_code=409, detail="That job is not an audit.")
+    return result
+
+
+def _run_client(key: str, canvas: CanvasClient) -> tuple[CanvasClient, dict]:
+    """The client and ``{"key", "label", "host"}`` for a run on ``key``; 422 if it can't be used."""
+    try:
+        client = instances.client_for(key, canvas)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    info = instances.describe(key, canvas)
+    info.pop("configured")
+    return client, info
+
+
+def _announce(job, info: dict) -> None:
+    """Say on the progress stream when a run isn't on live Canvas."""
+    if info["key"] != "live":
+        job.emit("progress", message=f"Running against Canvas {info['label']}: {info['host']}")
+
+
+@router.get("/instances")
+async def list_instances(canvas: CanvasClient = Depends(get_canvas)) -> list[dict]:
+    """
+    The Canvas instances a run can use, each with its host (no tokens) and
+    whether it is configured. Declared before ``/{job_id}`` so that path
+    doesn't swallow it.
+    """
+    return [instances.describe(key, canvas) for key in instances.INSTANCES]
+
+
+@router.post("/plan", response_model=JobCreated, status_code=202)
+async def start_plan(
+    request: PlanRequest,
+    registry: JobRegistry = Depends(get_job_registry),
+    canvas: CanvasClient = Depends(get_canvas),
+) -> JobCreated:
+    """Prepare an update: read the courses and work out every change. Nothing in Canvas changes."""
+    request_data = request.model_dump(mode="json")
+    client, info = _run_client(request.instance, canvas)
+
+    async def work(job):
+        """Run Prepare inside the job registry."""
+        _announce(job, info)
+        return {"kind": "plan", "instance": info,
+                **await run_respondus_plan(job, request_data, canvas=client)}
+
+    job = registry.submit(tool="respondus_settings", work=work)
+    logger.info("Respondus plan job %s created: %s", job.id, request_data)
+    return JobCreated(job_id=job.id)
+
+
+@router.post("/apply", response_model=JobCreated, status_code=202)
+async def start_apply(
+    request: ApplyRequest,
+    registry: JobRegistry = Depends(get_job_registry),
+    canvas: CanvasClient = Depends(get_canvas),
+) -> JobCreated:
+    """
+    Apply a prepared plan, on the Canvas it was prepared on. 404 for an
+    unknown plan, 409 if it isn't a finished plan, is over an hour old or
+    was already applied, 422 for a left-out course that isn't in the plan,
+    nothing left to change, or an instance that is no longer configured.
+    """
+    plan_job = _finished_job(registry, request.plan_job_id)
+    plan = plan_job.result or {}
+    if plan.get("kind") != "plan":
+        raise HTTPException(status_code=409, detail="That job is not a prepared update.")
+    if plan.get("applied_job_id"):
+        raise HTTPException(status_code=409, detail="This plan was already applied. Prepare the update again.")
+    finished = plan_job.finished_at or datetime.now(timezone.utc)
+    if datetime.now(timezone.utc) - finished > PLAN_MAX_AGE:
+        raise HTTPException(status_code=409, detail="This plan is over an hour old. Prepare the update again.")
+    try:
+        course_ids = resolve_courses(plan, request.skip)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not course_ids:
+        raise HTTPException(status_code=422, detail="No course left to change.")
+    client, info = _run_client((plan.get("instance") or {}).get("key", "live"), canvas)
+
+    async def work(job):
+        """Run Apply inside the job registry."""
+        _announce(job, info)
+        return {"kind": "apply", "instance": info,
+                **await run_respondus_apply(job, plan, course_ids, canvas=client)}
+
+    job = registry.submit(tool="respondus_settings", work=work)
+    plan["applied_job_id"] = job.id
+    logger.info("Respondus apply job %s created from plan %s on %s: %d course(s), skipping %s",
+                job.id, request.plan_job_id, info["key"], len(course_ids), request.skip)
+    return JobCreated(job_id=job.id)
+
+
+@router.get("/{job_id}/plan")
+async def get_plan(job_id: str, registry: JobRegistry = Depends(get_job_registry)) -> dict:
+    """A prepared plan: the source course and each course with its changes."""
+    result = _finished_job(registry, job_id).result or {}
+    if result.get("kind") != "plan":
+        raise HTTPException(status_code=409, detail="That job is not a prepared update.")
+    return {k: v for k, v in result.items() if k not in ("metrics", "kind", "applied_job_id")}
+
+
+@router.get("/{job_id}/outcome")
+async def get_outcome(job_id: str, registry: JobRegistry = Depends(get_job_registry)) -> dict:
+    """What an Apply job did: each course's steps and notes."""
+    result = _finished_job(registry, job_id).result or {}
+    if result.get("kind") != "apply":
+        raise HTTPException(status_code=409, detail="That job is not an applied update.")
+    return {k: v for k, v in result.items() if k not in ("metrics", "kind")}
 
 
 @router.post("", response_model=JobCreated, status_code=202)
@@ -42,10 +197,12 @@ async def start_audit(
 ) -> JobCreated:
     """Start an audit job for the requested terms and return its id; the work runs in the background."""
     request_data = request.model_dump(mode="json")
+    client, info = _run_client(request.instance, canvas)
 
     async def work(job):
         """Run the audit pipeline inside the job registry."""
-        return await run_respondus_audit(job, request_data, canvas=canvas)
+        _announce(job, info)
+        return {"instance": info, **await run_respondus_audit(job, request_data, canvas=client)}
 
     job = registry.submit(tool="respondus_settings", work=work)
     logger.info("Respondus audit job %s created: %s", job.id, request_data)
@@ -83,7 +240,7 @@ async def get_job(
     result = snap.get("result")
     if isinstance(result, dict):
         result = dict(result)
-        for key in ("errors", "items", "summary"):
+        for key in ("errors", "items", "summary", "courses"):
             if key in result:
                 result[f"{key}_count"] = len(result.pop(key))
         snap["result"] = result
@@ -118,15 +275,7 @@ async def get_rows(
     registry: JobRegistry = Depends(get_job_registry),
 ) -> list[dict]:
     """Return the per-course summary rows — the errors/items sheets are download-only."""
-    job = registry.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if job.status != JobStatus.SUCCEEDED:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Job is not complete (status: {job.status.value})",
-        )
-    return (job.result or {}).get("summary", [])
+    return _audit_result(registry, job_id).get("summary", [])
 
 
 @router.get("/{job_id}/download")
@@ -135,21 +284,13 @@ async def download_report(
     registry: JobRegistry = Depends(get_job_registry),
 ) -> StreamingResponse:
     """Generate and stream the three-sheet Excel report (Errors/Items/Course Summary)."""
-    job = registry.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if job.status != JobStatus.SUCCEEDED:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Job is not complete (status: {job.status.value})",
-        )
-
-    result = job.result or {}
+    result = _audit_result(registry, job_id)
     buffer = io.BytesIO()
     _write_xlsx_to_buffer(result, buffer)
     buffer.seek(0)
 
-    filename = f"respondus_settings_{job_id[:8]}.xlsx"
+    key = (result.get("instance") or {}).get("key", "live")
+    filename = f"respondus_settings_{'' if key == 'live' else key + '_'}{job_id[:8]}.xlsx"
     return StreamingResponse(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

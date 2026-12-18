@@ -2,7 +2,6 @@
  * useMsLtiReport — manages ms_lti_report job lifecycle.
  *
  * Backend contract (see tools/ms_lti_report/routes.py):
- *   GET    /api/ms_lti_report/config      → { beta_configured }
  *   POST   /api/ms_lti_report             → { job_id }
  *   GET    /api/ms_lti_report/{id}/stream → SSE events
  *   GET    /api/ms_lti_report/{id}/rows   → completed rows

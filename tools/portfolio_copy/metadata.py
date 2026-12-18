@@ -15,9 +15,9 @@ def get_tool_metadata() -> dict:
         "description": (
             "Copies EXISTING faculty portfolio courses into a review sub-account. "
             "Supports two profiles: Faculty Awards (copies every portfolio in "
-            "configured department sub-accounts with an 'FA-' code prefix) and "
+            "configured department sub-accounts, keeping the 'P-' code prefix or a custom one) and "
             "Tenure & Promotion (looks up portfolios by email and copies them "
-            "with a '-R' code suffix). Distinct from Portfolio Provisioning, "
+            "keeping the 'P-' code prefix or a custom one, with a '-R' code suffix). Distinct from Portfolio Provisioning, "
             "which creates the original portfolio course this tool later copies."
         ),
         "supports_dry_run": True,

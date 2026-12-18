@@ -17,18 +17,13 @@ both labels were wrong. Confirmed by CETL staff (2026-11-13): 120 is
 Fall 2024, 118 is Summer 2026 and 115 is Summer 2025. Canvas term IDs are
 not in date order (Fall 2024 = 120, Spring 2025 = 114), so never infer a
 term from its ID; the dashboard's term picker shows Canvas's own names.
-
-Also reuses the CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA naming convention
-CANVAS_ENV would use for its beta tier, WITHOUT using CANVAS_ENV's static
-per-process switch machinery — this tool needs a per-request live/beta
-choice (a form field), matching teacher_activity_report's precedent.
 """
 
 from __future__ import annotations
 
 import os
 
-from elearning_shared.config import Settings, require_env
+from elearning_shared.config import Settings
 
 # The reference's config/term_config.py TERMS list (120 down to 107), plus
 # Fall 2026 (121), Spring 2027 (122) and Summer 2027 (123), added 2026-11-13.
@@ -41,17 +36,7 @@ DEFAULT_MAX_WORKERS = 20
 
 
 class TiiClaritySettings(Settings):
-    """Shared Canvas settings plus this tool's beta credentials, term list and worker count."""
-
-    @property
-    def canvas_base_url_beta(self) -> str:
-        """Beta Canvas base URL (no trailing slash); raises ConfigError when unset."""
-        return require_env("CANVAS_BASE_URL_BETA").rstrip("/")
-
-    @property
-    def canvas_token_beta(self) -> str:
-        """API token for beta Canvas; raises ConfigError when unset."""
-        return require_env("CANVAS_TOKEN_BETA")
+    """Shared Canvas settings plus this tool's term list and worker count."""
 
     @property
     def terms(self) -> list[int]:

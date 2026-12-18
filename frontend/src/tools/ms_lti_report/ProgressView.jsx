@@ -75,7 +75,7 @@ export default function ProgressView({ progress, stats, error, onReset }) {
           <div>
             <p className={styles.errorTitle}>No Microsoft OneNote/Office 365 usage found</p>
             <p className={styles.errorMsg}>
-              Check the term ID and Canvas instance (live/beta).
+              Check the term ID.
             </p>
           </div>
         </div>

@@ -24,7 +24,6 @@ class SearchRequest(BaseModel):
     search_string: str = Field(
         "", description="Text to search for. Required (non-empty) when search_type is 'string'.",
     )
-    concurrency: int = Field(20, ge=1, le=20, description="Concurrent course searches.")
 
     @model_validator(mode="after")
     def _search_string_required_in_string_mode(self) -> "SearchRequest":

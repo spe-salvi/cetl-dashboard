@@ -10,7 +10,6 @@ class AuditRequest(BaseModel):
 
     tool_name: str = Field(..., min_length=1, description="Exact tab/tool label to search for, e.g. 'LockDown Browser'.")
     term_ids: list[int] = Field(..., min_length=1, description="Canvas enrollment term IDs to audit (at least one).")
-    concurrency: int = Field(20, ge=1, le=100, description="Concurrent tab-check requests.")
 
 
 class JobCreated(BaseModel):

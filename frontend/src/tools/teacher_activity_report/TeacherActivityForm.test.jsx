@@ -49,13 +49,20 @@ describe('TeacherActivityForm', () => {
     fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: ' 3 ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show advanced options' }))
     fireEvent.change(screen.getByLabelText('Online-section marker'), { target: { value: ' -ONLINE- ' } })
-    fireEvent.change(screen.getByLabelText('Concurrency'), { target: { value: '8' } })
-    fireEvent.change(screen.getByLabelText('Submissions concurrency'), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build report' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { term_id: 117, account_id: 3, search_term: '-ONLINE-', max_workers: 8, comment_workers: 2 },
+      { term_id: 117, account_id: 3, search_term: '-ONLINE-' },
       expect.any(Function),
     )
+  })
+
+  /** Worker counts are left to the server defaults, so no concurrency inputs are offered. */
+  it('has no concurrency inputs, even under advanced options', async () => {
+    await renderForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Show advanced options' }))
+    expect(screen.getByLabelText('Online-section marker')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Submissions concurrency')).not.toBeInTheDocument()
   })
 
   /** When /config says the login isn't configured, a warning names the env vars. */

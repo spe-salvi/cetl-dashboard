@@ -6,8 +6,8 @@ the other tools (start, cancel, status, stream, rows, download), plus a ``GET /c
 whether the automatic Canvas login is configured in ``.env`` (so it can
 warn before a run that can't log in). No ``GET /terms`` helper here — unlike every other tool, this one
 doesn't have a stable async ``CanvasClient`` wired up via dependency
-injection (its own sync client is built per-request, with a
-per-request-selectable live/beta base URL), so term lookup isn't
+injection (its own sync client is built per-request against live
+Canvas), so term lookup isn't
 free the way it is elsewhere; the term id is entered directly.
 """
 
@@ -61,7 +61,7 @@ async def start_run(
         return await run_teacher_activity_report(job, request_data)
 
     job = registry.submit(tool="teacher_activity_report", work=work)
-    logger.info("teacher_activity_report job %s created: term=%s env=%s", job.id, request_data.get("term_id"), request_data.get("env"))
+    logger.info("teacher_activity_report job %s created: term=%s", job.id, request_data.get("term_id"))
     return JobCreated(job_id=job.id)
 
 

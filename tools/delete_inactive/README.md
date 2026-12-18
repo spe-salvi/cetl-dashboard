@@ -53,7 +53,6 @@ Form inputs:
 | Input | Meaning |
 |---|---|
 | **Term** | One of the configured term keys (loaded from `GET /terms`). A note appears when the term also sweeps student-org courses (sub-account 204). |
-| **Concurrency** | Number of Canvas requests in flight at once, 1–50 (default 20). |
 | **Advanced → Cutoff** | Optional. ISO 8601 date or datetime, e.g. `2026-05-12` or `2026-05-12T17:00:00-04:00`. When set, only enrollments whose Canvas `updated_at` is **strictly before** the cutoff are targeted. A date or time with no offset is read as America/New_York. |
 | **Dry run** | On by default. Fetches and filters, writes nothing to Canvas. |
 | **Type DELETE to confirm** | Only appears when Dry run is off. The form will not submit a real deletion until `DELETE` is typed (case-insensitive). |
@@ -89,7 +88,7 @@ All paths are under `/api/delete_inactive`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/terms` | List configured term keys (`key`, `label`, `include_orgs`). Static, makes no Canvas call. |
-| POST | `` | Start a run. Body: `term_key` (required), `dry_run` (default `true`), `cutoff` (optional), `concurrency` (1–50, default 20). Returns `202 {job_id}`. Returns 422 for an unknown term, a bad cutoff, or a value out of range. |
+| POST | `` | Start a run. Body: `term_key` (required), `dry_run` (default `true`), `cutoff` (optional). Returns `202 {job_id}`. Returns 422 for an unknown term, a bad cutoff, or a value of the wrong type. |
 | GET | `/{job_id}` | Job snapshot. `result.rows` is replaced by `result.row_count`. |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress` (`phase` = `scan` / `scanned` / `delete`), `warning`, then `result` / `error` / `cancelled`. |
 | GET | `/{job_id}/rows` | Targeted-enrollment rows (409 until the job has succeeded). |
@@ -118,10 +117,10 @@ Term data lives in code, in `term_config.py`: the Canvas term IDs (`SUMMER`, `FA
    - Term-based keys: `GET /api/v1/accounts/{CANVAS_ACCOUNT_ID}/courses?enrollment_term_id=…`, then filter on the client by the term's exclude strings, course-number range, prefix list, GT sub-session, and no-prefix rules.
    - `orgs`: `GET /api/v1/accounts/204/courses`, dropping courses with no SIS ID.
    - Keys with `include_orgs` (fall-main, spring-main, summer-on-ground) add the org courses too.
-3. **Scan** each course with `GET /api/v1/courses/{id}/enrollments?state[]=inactive`, limited to `concurrency` requests at a time. One progress event is sent per course.
+3. **Scan** each course with `GET /api/v1/courses/{id}/enrollments?state[]=inactive`, limited to 20 requests at a time. One progress event is sent per course.
 4. **Filter** with `models.filter_targetable`: the enrollment must be inactive, must have both SIS IDs (rollback-safe), and must pass the cutoff if one is set. Everything else is counted as skipped.
 5. **Audit log** line, then stop here for a dry run. Every row is left as *targeted*.
-6. **Delete** (real run only): **`DELETE /api/v1/courses/{course_id}/enrollments/{id}?task=delete`** for each target, limited to `concurrency` at a time. Each row is marked *deleted* or *failed* (with the error text).
+6. **Delete** (real run only): **`DELETE /api/v1/courses/{course_id}/enrollments/{id}?task=delete`** for each target, limited to 20 at a time. Each row is marked *deleted* or *failed* (with the error text).
 7. The result (`rows`, `stats`, `metrics`) is stored on the job. The rollback CSV and the xlsx are built from it when someone downloads them.
 
 ## Files

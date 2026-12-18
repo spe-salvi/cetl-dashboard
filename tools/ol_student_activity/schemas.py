@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class ActivityReportRequest(BaseModel):
-    """Body of ``POST /api/ol_student_activity`` — which term/level to report on, plus tuning knobs."""
+    """Body of ``POST /api/ol_student_activity`` — which term/level to report on, plus optional overrides."""
 
     account_id: int | None = Field(
         None, description="Account to scan. Defaults to CANVAS_ACCOUNT_ID if omitted.",
@@ -26,11 +26,6 @@ class ActivityReportRequest(BaseModel):
     failing_threshold: float | None = Field(
         None, ge=0, le=100, description="Score below which a student is flagged failing. "
                                          "Defaults to OL_ACTIVITY_FAILING_THRESHOLD / 60.0.",
-    )
-    concurrency: int = Field(20, ge=1, le=50, description="Concurrent course fetches (enrollments, assignments, analytics, students, activity).")
-    submission_concurrency: int = Field(
-        5, ge=1, le=20, description="Concurrent submissions-endpoint fetches — kept tighter than "
-                                     "concurrency since that endpoint is the heaviest and most 429-prone.",
     )
 
     @model_validator(mode="after")

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import ProgressView from './ProgressView.jsx'
 
 const SUMMARY = {
-  dry_run: false, env: 'live', profile: 'faculty_awards', portfolios_scanned: 12,
+  dry_run: false, profile: 'faculty_awards', portfolios_scanned: 12,
   portfolios_not_found: 0, copies_succeeded: 10, copies_failed: 2, sub_accounts_failed: [],
 }
 
@@ -29,6 +29,16 @@ describe('ProgressView', () => {
     expect(screen.getByText('Dry run complete')).toBeInTheDocument()
     expect(screen.getByText('not found')).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
+  })
+
+  it('shows the old-course count only for overwrite runs, worded for dry and real runs', () => {
+    const { rerender } = render(<ProgressView progress={{}} summary={SUMMARY} error={null} onReset={vi.fn()} />)
+    expect(screen.queryByText(/old (deleted|to delete)/)).not.toBeInTheDocument()
+    rerender(<ProgressView progress={{}} summary={{ ...SUMMARY, overwrite: true, old_courses_deleted: 4 }} error={null} onReset={vi.fn()} />)
+    expect(screen.getByText('old deleted')).toBeInTheDocument()
+    expect(screen.getByText('4')).toBeInTheDocument()
+    rerender(<ProgressView progress={{}} summary={{ ...SUMMARY, dry_run: true, overwrite: true, old_courses_deleted: 4 }} error={null} onReset={vi.fn()} />)
+    expect(screen.getByText('old to delete')).toBeInTheDocument()
   })
 
   it('warns about sub-accounts that could not be scanned', () => {

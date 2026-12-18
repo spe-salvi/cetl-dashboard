@@ -1,6 +1,6 @@
 /**
- * Scan settings form: account, live/beta instance, term list and concurrency.
- * Loads the server's default terms and beta availability from /config.
+ * Scan settings form: account and term list. Scans always run against live
+ * Canvas. Loads the server's default terms from /config.
  */
 import { useState, useEffect } from 'react'
 import styles from './TiiClarityForm.module.css'
@@ -12,21 +12,15 @@ const POSITIVE_INT = /^[1-9]\d*$/
 /** The scan form; validates input locally and hands a request body to `onSubmit`. */
 export default function TiiClarityForm({ onSubmit, onAbort, disabled, running }) {
   const [accountId, setAccountId] = useState('')
-  const [env, setEnv] = useState('live')
   const [termParts, setTermParts] = useState([])
   const [defaultTerms, setDefaultTerms] = useState([])
-  const [betaConfigured, setBetaConfigured] = useState(true)
-  const [concurrency, setConcurrency] = useState('')
   const [error, setError] = useState('')
 
-  /** On mount, load the default term count and whether beta is usable; failures keep the defaults. */
+  /** On mount, load the default term count; a failure keeps the form usable. */
   useEffect(() => {
     fetch(`${API_BASE}/config`)
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(cfg => {
-        setDefaultTerms(cfg.default_terms || [])
-        setBetaConfigured(!!cfg.beta_configured)
-      })
+      .then(cfg => setDefaultTerms(cfg.default_terms || []))
       .catch(() => {})
   }, [])
 
@@ -34,14 +28,6 @@ export default function TiiClarityForm({ onSubmit, onAbort, disabled, running })
   function handleSubmit(e) {
     e.preventDefault()
 
-    if (env === 'beta' && !betaConfigured) {
-      setError('Beta Canvas isn’t configured (CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA).')
-      return
-    }
-    if (concurrency && !(Number.isInteger(Number(concurrency)) && concurrency >= 1 && concurrency <= 50)) {
-      setError('Concurrency must be a whole number between 1 and 50.')
-      return
-    }
     if (accountId.trim() && !POSITIVE_INT.test(accountId.trim())) {
       setError('Account ID must be a positive whole number.')
       return
@@ -53,9 +39,8 @@ export default function TiiClarityForm({ onSubmit, onAbort, disabled, running })
     }
     setError('')
 
-    const payload = { env }
+    const payload = {}
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
-    if (concurrency) payload.concurrency = Number(concurrency)
 
     const terms = termParts.map(Number)
     if (terms.length > 0) payload.terms = terms
@@ -80,22 +65,6 @@ export default function TiiClarityForm({ onSubmit, onAbort, disabled, running })
       </div>
 
       <div className={styles.field}>
-        <label className={styles.label} htmlFor="env">Canvas instance</label>
-        <select
-          id="env"
-          className={styles.input}
-          value={env}
-          onChange={e => setEnv(e.target.value)}
-          disabled={disabled}
-        >
-          <option value="live">Live</option>
-          <option value="beta" disabled={!betaConfigured}>
-            Beta{betaConfigured ? '' : ' (not configured)'}
-          </option>
-        </select>
-      </div>
-
-      <div className={styles.field}>
         <label className={styles.label} htmlFor="terms">Terms to scan</label>
         <TermPicker
           id="terms"
@@ -112,21 +81,6 @@ export default function TiiClarityForm({ onSubmit, onAbort, disabled, running })
           Every course in every listed term is scanned for Turnitin Clarity assignments
           &mdash; this can take a while for a full sweep.
         </p>
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-        <input
-          id="concurrency"
-          className={styles.input}
-          type="number"
-          min={1}
-          max={50}
-          placeholder="Defaults to 20"
-          value={concurrency}
-          onChange={e => setConcurrency(e.target.value)}
-          disabled={disabled}
-        />
       </div>
 
       {error && <p className={styles.error}>{error}</p>}

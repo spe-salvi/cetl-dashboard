@@ -28,10 +28,10 @@ class PublishRequest(BaseModel):
         Modality.ALL, description="Restrict to online or on-ground sections, or all.",
     )
     dry_run: bool = Field(
-        False, description="Preview what would happen without calling the Canvas API. "
+        True, description="Preview what would happen without calling the Canvas API. "
+                          "On unless the request turns it off, like every tool that changes Canvas. "
                             "The preview result is downloadable exactly like a real run.",
     )
-    concurrency: int = Field(20, ge=1, le=50, description="Concurrent course actions.")
     online_sis_pattern: str | None = Field(
         None, description="Regex matched against sis_course_id to classify a course as "
                            "online. Defaults to the '-OL-' token convention.",

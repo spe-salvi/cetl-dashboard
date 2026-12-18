@@ -2,7 +2,7 @@
  * useTiiClarityCourses — manages tii_clarity_courses job lifecycle.
  *
  * Backend contract (see tools/tii_clarity_courses/routes.py):
- *   GET    /api/tii_clarity_courses/config      → { default_terms, beta_configured }
+ *   GET    /api/tii_clarity_courses/config      → { default_terms }
  *   POST   /api/tii_clarity_courses             → { job_id }
  *   GET    /api/tii_clarity_courses/{id}/stream → SSE events
  *   GET    /api/tii_clarity_courses/{id}/rows   → completed rows

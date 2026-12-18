@@ -1,7 +1,8 @@
 /**
- * Run form for the ReadyGo Feed page: term, semester type, live/beta
- * instance and an optional course search term. Defaults come from
- * GET /api/readygo_feed/config.
+ * Run form for the ReadyGo Feed page: term and an optional course search
+ * term. The server picks the segment profile from the term's name (Summer
+ * terms get the summer segments). Runs always use live Canvas. Defaults
+ * come from GET /api/readygo_feed/config.
  */
 import { useState, useEffect } from 'react'
 import styles from './ReadyGoForm.module.css'
@@ -15,14 +16,10 @@ const API_BASE = '/api/readygo_feed'
  */
 export default function ReadyGoForm({ onSubmit, onAbort, disabled, running }) {
   const [accountId, setAccountId] = useState('')
-  const [env, setEnv] = useState('live')
   const [termId, setTermId] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
-  const [semesterType, setSemesterType] = useState('')
-  const [betaConfigured, setBetaConfigured] = useState(true)
   const [defaultTerm, setDefaultTerm] = useState(null)
   const [defaultSearchTerm, setDefaultSearchTerm] = useState('-OL-')
-  const [defaultSemesterType, setDefaultSemesterType] = useState('fa-sp')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -32,10 +29,8 @@ export default function ReadyGoForm({ onSubmit, onAbort, disabled, running }) {
         return r.json()
       })
       .then(cfg => {
-        setBetaConfigured(!!cfg.beta_configured)
         setDefaultTerm(cfg.default_term ?? null)
         setDefaultSearchTerm(cfg.default_search_term || '-OL-')
-        setDefaultSemesterType(cfg.default_semester_type || 'fa-sp')
       })
       .catch(() => {})
   }, [])
@@ -52,17 +47,12 @@ export default function ReadyGoForm({ onSubmit, onAbort, disabled, running }) {
       setError('Term ID must be a whole number.')
       return
     }
-    if (env === 'beta' && !betaConfigured) {
-      setError('Beta Canvas isn’t configured (CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA).')
-      return
-    }
     setError('')
 
-    const payload = { env }
+    const payload = {}
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
     if (termId) payload.term_id = Number(termId)
     if (searchTerm.trim()) payload.search_term = searchTerm.trim()
-    if (semesterType) payload.semester_type = semesterType
 
     onSubmit(payload, setError)
   }
@@ -94,37 +84,6 @@ export default function ReadyGoForm({ onSubmit, onAbort, disabled, running }) {
           emptyOption={defaultTerm ? 'Configured default term' : null}
           disabled={disabled}
         />
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="semester_type">Semester type</label>
-        <select
-          id="semester_type"
-          className={styles.input}
-          value={semesterType}
-          onChange={e => setSemesterType(e.target.value)}
-          disabled={disabled}
-        >
-          <option value="">Default ({defaultSemesterType})</option>
-          <option value="fa-sp">Fall/Spring (3 segments)</option>
-          <option value="summer">Summer (5 segments)</option>
-        </select>
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="env">Canvas instance</label>
-        <select
-          id="env"
-          className={styles.input}
-          value={env}
-          onChange={e => setEnv(e.target.value)}
-          disabled={disabled}
-        >
-          <option value="live">Live</option>
-          <option value="beta" disabled={!betaConfigured}>
-            Beta{betaConfigured ? '' : ' (not configured)'}
-          </option>
-        </select>
       </div>
 
       <details className={styles.advanced}>

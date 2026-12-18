@@ -58,7 +58,7 @@ describe('TabAuditForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('submits a trimmed tool name, numeric term IDs, and default concurrency', async () => {
+  it('submits a trimmed tool name and numeric term IDs, leaving concurrency to the server', async () => {
     const user = userEvent.setup()
     const { onSubmit } = renderForm()
     await user.type(screen.getByLabelText('Tool / tab name'), '  LockDown Browser ')
@@ -67,34 +67,14 @@ describe('TabAuditForm', () => {
     await user.click(screen.getByRole('button', { name: 'Run audit' }))
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(onSubmit.mock.calls[0][0]).toEqual({
-      tool_name: 'LockDown Browser', term_ids: [117, 120], concurrency: 20,
+      tool_name: 'LockDown Browser', term_ids: [117, 120],
     })
   })
 
-  it('hides concurrency until advanced options are opened, then submits it as a number', async () => {
-    const user = userEvent.setup()
-    const { onSubmit } = renderForm()
+  it('has no concurrency input or advanced options', () => {
+    renderForm()
     expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /show advanced options/i }))
-    const concurrency = screen.getByLabelText('Concurrency')
-    await user.clear(concurrency)
-    await user.type(concurrency, '5')
-    await user.type(screen.getByLabelText('Tool / tab name'), 'Zoom')
-    await pickTerm('Spring 2026', 'Terms')
-    await user.click(screen.getByRole('button', { name: 'Run audit' }))
-    expect(onSubmit.mock.calls[0][0].concurrency).toBe(5)
-  })
-
-  it('rejects a blank concurrency value', async () => {
-    const user = userEvent.setup()
-    const { onSubmit } = renderForm()
-    await user.click(screen.getByRole('button', { name: /show advanced options/i }))
-    await user.clear(screen.getByLabelText('Concurrency'))
-    await user.type(screen.getByLabelText('Tool / tab name'), 'Zoom')
-    await pickTerm('Spring 2026', 'Terms')
-    await user.click(screen.getByRole('button', { name: 'Run audit' }))
-    expect(screen.getByText('Concurrency must be between 1 and 100.')).toBeInTheDocument()
-    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /advanced options/i })).not.toBeInTheDocument()
   })
 
   it('shows a server validation message passed back through setFormError', async () => {

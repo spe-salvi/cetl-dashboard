@@ -16,15 +16,24 @@ The choices everything else rests on. Reasoning is in `docs/HISTORY.md`.
   more tools share lives in the `elearning_shared` package.
 - **One backend process.** A single FastAPI app mounts one router per tool at
   `/api/<tool_name>/`. Jobs, progress, results and download links live in that
-  process's memory: no database, no workers, no second process. A restart
-  loses running jobs and undownloaded results.
+  process's memory: no database server, no workers, no second process. A
+  restart loses running jobs and undownloaded results (the activity log, a
+  SQLite file, keeps who started them and how they ended).
 - **One frontend.** A single React app (Vite + React Router) with one page per
   tool under a shared shell; the page list is the `TOOLS` array in `App.jsx`.
 - **SQLite cache behind a `Cache` protocol**, shared by every tool and every
   user; swappable if a campus database is ever wanted.
 - **No login of its own.** On the server, IIS's campus sign-in decides who can
-  reach the dashboard; the backend never sees who is signed in and acts in
-  Canvas as the one token in `.env`.
+  reach the dashboard, and a small IIS module (`frontend/public/App_Code`)
+  passes the signed-in name to the backend in the `X-Remote-User` header
+  (`api.dependencies.get_current_user`; null locally).
+  It is used for the activity log (`api/activity.py`: a middleware records
+  each action, and jobs record who started them via
+  `elearning_shared.request_context`); the backend still acts in Canvas as
+  the one token in `.env`. It also decides per-tool permissions
+  (`api/permissions.py`: roles of tools given to people, managed on the
+  admins-only Permissions page, enforced per router in `api/main.py`).
+  Tools need no code for any of this.
 - **One Canvas identity.** One API token (and one browser-login admin account)
   for everything, with an optional `CANVAS_ENV` tier switch. A per-tool token
   override was designed but never needed.
@@ -89,15 +98,16 @@ promotion"), which prevents speculative API design against a single caller.
 - `cache/` — `Cache` protocol, `SqliteCache`, `RequestCache`, `CANVAS_TTLS`
 - `clients/canvas_client.py` — Canvas REST primitive (auth, retry, pagination, cache integration, `get_paginated_json` convenience). `get_json` (GET) and `request_json(method, path, *, params, data)` (any method — PUT/POST/DELETE, form-encoded `data`) share the same auth/retry/error-mapping path. Write tools (`publish_courses` is the first) use `request_json` rather than adding their own HTTP layer. `paginate()` does NOT follow Canvas's Link-header `next` URL for ordinary offset-paginated endpoints — it drives its own `page` counter and reissues the caller's original `params` every request. This is deliberate, because of a real bug seen on This institution's instance: `GET /accounts/:id/courses` emits a broken Link.next on later pages of large filtered result sets (filters dropped, `per_page` silently reset to a small default), which silently truncated data when followed verbatim. `paginate()` only switches to following Canvas's URL verbatim when it detects bookmark-style pagination (`page=bookmark:...`, used by heavier endpoints like `/courses/:id/enrollments`, which reject a manual `page=N` after page 1) on the first page's Link.next. A `_MAX_PAGES` safety cap (1000, overridable per-instance for tests) guards against an endpoint that never signals completion.
   Other client pieces: `base_url` (public, no trailing slash — use it to build links to Canvas pages; don't reach for `_base_url`), `http_client` (to share the pool with a sibling client), and `stream_to_file(url, dest)` for large binary downloads. `stream_to_file` follows redirects itself and sends the Bearer token **only** to the Canvas host (same scheme/host/port as `base_url`), never to the file/S3 host an export download redirects to.
-  `paginate()` adds no default `per_page`; callers pass `per_page=100` themselves (see "Cross-tool patterns").
+  `paginate()` adds `per_page=100` to `/api/v1/` paths when the caller passes no `per_page` (since 2026-12-03; other APIs on the host, such as `/api/quiz/v1/`, get none).
 - `clients/retry.py` — `retryable` decorator (full-jitter backoff; accepts `retry_on=(…)` for non-`is_transient` exception types like `httpx.TransportError`; waits at least an exception's `retry_after` seconds when set, capped at `max_delay`)
 - `paths.py` — where the cache, logs, per-tool data and job temp folders live (`CETL_DATA_DIR`, with `CACHE_PATH`/`LOG_DIR`/per-tool overrides)
 - `web_login.py` — `auto_login_available()` / `acquire_web_session(base_url)`: Playwright backdoor login that returns a Canvas browser session (cookie, CSRF token, User-Agent) for tools that need a non-API page (`gradebook_export`, `teacher_activity_report`). Promoted from `gradebook_export` when the second consumer appeared; it still imports the actual login steps lazily from `tools.accommodations_audit.session` (see "Deferred" below)
 - `config.py` — `Settings` (lazy env accessor), `settings` singleton, `require_env` helper for tool subclasses. Optional `CANVAS_ENV` (`test`/`beta`/`prod`) switches `canvas_base_url`/`canvas_token` to a matching `_TEST`/`_BETA`/`_PROD` credential pair instead of the plain `CANVAS_BASE_URL`/`CANVAS_TOKEN` — additive and backward-compatible; a tool that never sets `CANVAS_ENV` is unaffected. `CANVAS_ACCOUNT_ID` is not split by environment.
 - `exceptions.py` — `ElearningError` root, with `ConfigError`, `CanvasApiError` (carries `status_code` + `is_transient`), `RateLimitError` (optional `retry_after` seconds and `url`), `LtiError` subtree
 - `jobs.py` — `Job`, `JobRegistry`, `JobStatus`, `Event`; single-subscriber SSE stream via `Job.stream()`
-- `logging_setup.py` — rotating file handler on Python's root logger; per-package levels for `elearning_shared` and `tools`
+- `logging_setup.py` — rotating file handler on Python's root logger; per-package levels for `elearning_shared`, `tools` and `api`
 - `metrics.py` — `RunMetrics` with pull-time providers (`register_cache`, `register_canvas_client`)
+- `canvas_instances.py` — Live / Beta / Test for the tools that may run on Beta or Test (`catechism_assessment`, `respondus_settings`): each instance's URL (`CANVAS_BASE_URL_<X>`, else Instructure's `school.beta.instructure.com` naming) and token (`CANVAS_TOKEN_<X>`, else the live token), `describe` for `GET /instances`, and `client_for`, a client that shares the pool but not the persistent cache. Promoted from `catechism_assessment` when Respondus became the second consumer
 
 ### Deferred until a 2nd consumer exists
 
@@ -255,7 +265,7 @@ results.
 | --- | --- | --- | --- |
 | **Persistent cache** (`SqliteCache`) | SQLite file at `<CETL_DATA_DIR>\cache\cache.db` (server: `C:\apps\dashboard-data\cache\cache.db`) | Survives restarts and reboots; each entry until its TTL expires | Mainly `accommodations_audit` (terms, courses, users, quizzes, and its New Quiz LTI ID mapping), plus `CanvasClient.get_course` / `get_user` lookups |
 | **Per-run cache** (`RequestCache`) | Memory, one instance per run | Dropped when the run ends | Stops one run fetching the same course or user twice |
-| **Short tool caches** | Memory, module-level | Lost on restart | `upload_blanks`' picker lists (2 minutes); `portfolio_provisioning`'s sub-account tree |
+| **Short tool caches** | Memory, module-level | Lost on restart | `portfolio_provisioning`'s sub-account tree |
 
 Most tools don't use the persistent cache at all; they read straight from
 Canvas each run. A restart also loses running jobs and finished results not yet
@@ -266,8 +276,7 @@ cache).
 days, users 365 days, courses 30 days, sub-accounts 30 days, external tools 7
 days, quizzes 1 day, assignments 1 day. The New Quiz LTI ID mapping
 (`accommodations_audit:lti_ids`) is kept 10 years because it never changes.
-Enrollments and submissions are never cached; `upload_blanks` always reads
-them fresh for its preview and upload.
+Enrollments and submissions are never cached.
 
 **Behaviour worth knowing:**
 
@@ -333,21 +342,12 @@ the shared `CanvasClient`, with no hand-rolled retry/pagination client of
 its own (`tii_clarity_courses` and `canvas_string_search` were converted
 this way).
 
-For a tool that needs a per-request (not per-process) live/beta choice
-and reuses the DI-injected shared `CanvasClient` for `live`, build the
-`beta` client by passing the injected client's own pool and cache
-through rather than opening a second connection pool:
-
-    beta_client = CanvasClient(
-        base_url=tool_settings.canvas_base_url_beta,
-        token=tool_settings.canvas_token_beta,
-        cache=canvas._cache,
-        http_client=canvas.http_client,
-    )
-
-Passing `http_client=` means the new client doesn't own it and won't
-close it, so nothing needs explicit cleanup afterward — see
-`tii_clarity_courses`.
+Tools never take a per-request Canvas instance (live/beta/test): every run
+uses the DI-injected shared `CanvasClient`, i.e. the dashboard's own
+`CANVAS_BASE_URL`/`CANVAS_TOKEN`. The exceptions are
+`catechism_assessment` and `respondus_settings`, which use
+`elearning_shared.canvas_instances` to let a run use Beta or Test so their
+bulk updates can be tried out first.
 
 ## Sync pipelines (scraping, `requests`-based tools)
 
@@ -415,15 +415,21 @@ Agreed with the dashboard's users; keep new tools consistent:
 - **Required inputs are not hidden under "Advanced".** The fields a run can't do without
   (e.g. term IDs) are in the main form; "Advanced" is for optional tuning only.
 - **Concurrency defaults to 20** wherever a tool has a concurrency setting.
+- **No Canvas instance choice.** Forms and requests never offer live/beta/test;
+  every tool runs against the dashboard's live Canvas. (Exceptions: Catechism
+  Assessment and Respondus Settings offer Live / Beta / Test, with the shared
+  `CanvasInstancePicker`, so their bulk updates can be tried out first.)
+- **Concurrency is not a request field.** Neither the form nor the request schema has
+  one; each tool uses its fixed default (or its `*_MAX_WORKERS` env setting).
 - **No pasted cookies or session tokens.** Tools that need Canvas's web pages log in
   automatically with `elearning_shared.web_login` (admin account in `.env`).
 - **Passwords that protect an output** (e.g. a ZIP archive password) are form fields,
   not `.env` values (Gradebook Export). Course Content Downloader still reads
   `ZIP_PASSWORD` from `.env`; move it to the form if it's touched again (`ROADMAP.md`).
 - **Destructive or bulk writes need a deliberate confirmation:** a dry run/preview first,
-  and, for the riskiest, typing a word to enable the button (`COPY` in Portfolio Copy,
-  `UPLOAD` in Upload Blank Submissions) rather than a browser `confirm()`.
-- **Progress text isn't repeated.** Show the status line once (e.g. "Uploading blanks
+  and, for the riskiest, typing a word to enable the button (`COPY` in Portfolio Copy)
+  rather than a browser `confirm()`.
+- **Progress text isn't repeated.** Show the status line once (e.g. "Copying portfolios
   (3/40)"), not the same words as both a heading and a description.
 
 ## Cross-tool patterns
@@ -444,9 +450,10 @@ follow these; check for them when reviewing a new one.
   counter such as `courses_failed`), and carry on. Only problems that make
   the whole run meaningless (bad term id, missing config) should fail the
   job. Cancellation (`asyncio.CancelledError`) must still propagate.
-- **Send `per_page=100`** on every paginated Canvas list call
-  (`paginate`/`get_paginated_json`). Canvas's default is 10, which means 10x
-  the requests. `CanvasClient` does not add it for you.
+- **`per_page=100` on paginated Canvas list calls.** Canvas's default is 10,
+  which means 10x the requests. `CanvasClient.paginate` adds `per_page=100`
+  to `/api/v1/` paths when the caller didn't pass one, so it's no longer
+  needed in each call; pass a value only to ask for something else.
 - **422 `detail` can be an array.** Pydantic validation errors come back as
   `{"detail": [{"loc": [...], "msg": "...", "type": "..."}]}`. Frontends turn
   that into text (join the `msg`s) before putting it in the form's error
@@ -525,7 +532,7 @@ A new tool is done when:
 - [ ] Tool-local infrastructure (LTI, tool-specific reporting, etc.) uses shared `Job`, `RunMetrics`, `RequestCache`, exceptions, and logger
 - [ ] Structured logging under the `elearning_shared` / `tools` root
 - [ ] Unit tests cover the service layer (~70%+ coverage)
-- [ ] Router mounted in `api/main.py` at `/api/<tool_name>/`
+- [ ] Router mounted in `api/main.py` at `/api/<tool_name>/` (listed in `TOOL_ROUTERS`, so it gets its permission check)
 - [ ] Route tests using `with TestClient(app) as c` + `wait_for_job` + `dependency_overrides` cover scope validation, snapshot shape, SSE framing, and any file downloads
 - [ ] Follows every rule in "Cross-tool patterns" (per-item failures, `per_page=100`, nullable Canvas fields)
 

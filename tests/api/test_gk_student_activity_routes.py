@@ -138,12 +138,6 @@ class TestPostValidation:
         """Only one of term_id / term_name may be given."""
         assert client.post(API, json={"term_id": 1, "term_name": "Spring 2027"}).status_code == 422
 
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency is 1-50."""
-        assert client.post(API, json={"term_id": 1, "concurrency": 51}).status_code == 422
-        assert client.post(API, json={"term_id": 1, "concurrency": 0}).status_code == 422
-
-
 class TestListTerms:
     def test_returns_only_spring_terms_newest_first(self, client, monkeypatch):
         """Only spring terms come back, newest first, from the default account."""

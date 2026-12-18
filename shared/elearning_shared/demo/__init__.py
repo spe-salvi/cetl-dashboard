@@ -47,6 +47,19 @@ UNAVAILABLE: dict[str, str] = {
         "Teacher Activity Report reads Canvas's teacher-activity web page through a signed-in "
         "browser session, which the demo's fake Canvas can't serve."
     ),
+    "catechism_assessment": (
+        "Catechism Assessment checks and updates blueprint courses, their sync history and "
+        "the exams' lock dates, which the demo's fake Canvas doesn't model yet."
+    ),
+}
+
+# Parts of a tool that can't run in demo mode, by POST path, and why
+# (the rest of the tool works; the reason comes back as the error).
+UNAVAILABLE_ACTIONS: dict[str, str] = {
+    "/api/respondus_settings/plan": (
+        "Respondus Settings' Update copies the guides and practice quizzes from a source "
+        "course, which the demo's fake Canvas doesn't have. The Audit works."
+    ),
 }
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]

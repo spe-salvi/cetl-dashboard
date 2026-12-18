@@ -8,7 +8,7 @@ what would happen, and can be downloaded as Excel, without changing any
 course.
 
 > **This tool WRITES to Canvas.** A non-dry run changes the published
-> state of real courses. Dry run is on by default in the form — always
+> state of real courses. Dry run is on by default, in the form and in the API — always
 > preview first.
 
 ## Running it locally
@@ -50,7 +50,6 @@ Form inputs:
 | Action | Publish or Unpublish. |
 | Modality | All sections, Online only, or On-ground only. |
 | Dry run | On by default. Preview only; no Canvas writes. |
-| Concurrency | 1–50 courses processed at once (default 20). |
 
 When the dry-run box is unchecked the form shows a warning describing what
 the real run will do.
@@ -80,7 +79,7 @@ All under `/api/publish_courses`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/terms?account_id=` | List enrollment terms (`id`, `name`, `start_at`, `end_at`) for the dropdown. |
-| POST | `` | Start a run. Body: `PublishRequest` (see `schemas.py`). Returns `{job_id}` (202). 422 if neither or both of `term_id`/`term_name` are given, `concurrency` is outside 1–50, or `online_sis_pattern` is not a valid regex. |
+| POST | `` | Start a run. Body: `PublishRequest` (see `schemas.py`). Returns `{job_id}` (202). 422 if neither or both of `term_id`/`term_name` are given, or `online_sis_pattern` is not a valid regex. |
 | GET | `/{job_id}` | Job snapshot; `result.rows` is replaced by `result.row_count`. |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then `result` / `error` / `cancelled`. |
 | GET | `/{job_id}/rows` | Outcome rows as JSON (409 until the job succeeds). |
@@ -113,7 +112,7 @@ The tool has no settings of its own. It uses the shared settings
    matches `online_sis_pattern` (default `-OL-`, case-sensitive, anywhere
    in the id); everything else, including courses with no SIS id, is
    *on-ground*.
-4. **Apply the action** to each matching course, up to `concurrency` at a
+4. **Apply the action** to each matching course, up to 20 at a
    time. For each course, in this order:
    1. Already in the target state (`available` for publish, `unpublished`
       for unpublish) → skipped.

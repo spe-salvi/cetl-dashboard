@@ -12,8 +12,9 @@ present, the following entity types are read from cache before hitting
 Canvas, and written back on a miss:
 
   - Terms   (TTL: 1 year  — essentially never change)
-  - Courses (TTL: 30 days — stable within a term)
-  - Quizzes (TTL: 1 day   — instructors may edit during a term)
+  - Courses (TTL: 30 days — stable within a term; a term's list is kept
+             apart from single courses, see _TERM_COURSES_NS)
+  - Quizzes (TTL: 1 hour  — instructors add and edit them during a term)
   - Users   (TTL: 1 year  — name/SIS changes are rare)
 
 Submissions, participants, and items are intentionally NOT cached —
@@ -38,7 +39,9 @@ session is treated as an empty result rather than a hard failure.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from datetime import timedelta
 from typing import Optional
 
 from elearning_shared.cache import SqliteCache, CANVAS_TTLS
@@ -49,7 +52,27 @@ from tools.accommodations_audit.models.canvas import (
     Course, Enrollment, NewQuizItem, Participant,
     Quiz, QuizAssignment, Submission, Term, User,
 )
+from tools.accommodations_audit.models.parsing import parse_int
 from tools.accommodations_audit.repos.base import AccommodationRepo
+
+# A term's course list. Not under the shared "courses" namespace, which
+# holds single courses by course ID (here and in CanvasClient.get_course):
+# a term ID equal to a course ID would read the other's entry.
+_TERM_COURSES_NS = "accommodations_audit:term_courses"
+
+# Quiz lists change during a term (a quiz made today must be audited
+# today), so they're kept an hour rather than the shared default's day.
+QUIZ_LIST_TTL = timedelta(hours=1)
+
+
+def _cached_course(cached) -> Course | None:
+    """
+    A single course from the "courses" cache, or None if the entry isn't
+    one (a term's course list cached there by older versions of this tool).
+    """
+    if not isinstance(cached, dict):
+        return None
+    return Course.from_api(cached)
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +113,8 @@ class CanvasRepo(AccommodationRepo):
         self.lti_warnings: list[str] = []
         # Course rosters for translating New Quiz participants; per run only.
         self._students_by_course: dict[int, dict[int, list[str]]] = {}
+        # One read per course, shared by quizzes audited at the same time.
+        self._student_enrollments: dict[int, asyncio.Task] = {}
 
     # ------------------------------------------------------------------
     # Terms  (cached by account_id, TTL 1 year)
@@ -219,10 +244,7 @@ class CanvasRepo(AccommodationRepo):
         """
         if course_id in self._students_by_course:
             return self._students_by_course[course_id]
-        payload = await self.client.get_paginated_json(
-            f"/api/v1/courses/{course_id}/enrollments",
-            params={"type[]": "StudentEnrollment", "per_page": 100},
-        )
+        payload = await self._course_student_enrollments(course_id)
         students: dict[int, list[str]] = {}
         for e in payload:
             uid = e.get("user_id")
@@ -235,6 +257,47 @@ class CanvasRepo(AccommodationRepo):
                     names.append(n)
         self._students_by_course[course_id] = students
         return students
+
+    async def list_student_sections(self, *, course_id: int) -> dict[int, frozenset[int]]:
+        """
+        Every student in the course, as Canvas user ID -> the IDs of the
+        sections they are enrolled in (a student can be in more than one).
+
+        Shares one enrollments read per course per run with
+        ``list_course_students``.
+        """
+        sections: dict[int, set[int]] = {}
+        for e in await self._course_student_enrollments(course_id):
+            uid = parse_int(e.get("user_id"))
+            sid = parse_int(e.get("course_section_id"))
+            if uid is None or sid is None:
+                continue
+            sections.setdefault(uid, set()).add(sid)
+        return {uid: frozenset(s) for uid, s in sections.items()}
+
+    async def _course_student_enrollments(self, course_id: int) -> list[dict]:
+        """
+        The course's student enrollments (raw), read once per course per run.
+
+        Quizzes in a course are audited concurrently, so the read is kept
+        as a task the callers share: the second caller waits for the first
+        one's request instead of sending its own. Shielded, so one caller
+        being cancelled doesn't cancel it for the others; a failed read is
+        forgotten so a later caller can try again.
+        """
+        task = self._student_enrollments.get(course_id)
+        if task is None:
+            task = asyncio.ensure_future(self.client.get_paginated_json(
+                f"/api/v1/courses/{course_id}/enrollments",
+                params={"type[]": "StudentEnrollment", "per_page": 100},
+            ))
+            self._student_enrollments[course_id] = task
+        try:
+            return await asyncio.shield(task)
+        except Exception:
+            if self._student_enrollments.get(course_id) is task:
+                del self._student_enrollments[course_id]
+            raise
 
     # ------------------------------------------------------------------
     # Participants  (not cached — changes frequently)
@@ -393,14 +456,14 @@ class CanvasRepo(AccommodationRepo):
         return QuizAssignment.list_from_api(course_id, payload)
 
     # ------------------------------------------------------------------
-    # Quizzes  (cached by course_id:engine, TTL 1 day)
+    # Quizzes  (cached by course_id:engine, TTL 1 hour)
     # ------------------------------------------------------------------
 
     async def list_quizzes(self, *, course_id: int, engine: str) -> list[Quiz]:
         """
         Fetch all quizzes in a course for the given engine.
 
-        Cached by ``(course_id, engine)`` with a 1-day TTL.
+        Cached by ``(course_id, engine)`` for ``QUIZ_LIST_TTL`` (an hour).
         """
         cache_key = f"{course_id}:{engine}"
 
@@ -428,7 +491,7 @@ class CanvasRepo(AccommodationRepo):
         )
 
         if self._cache is not None:
-            await self._cache.set("quizzes", cache_key, payload, CANVAS_TTLS["quizzes"])
+            await self._cache.set("quizzes", cache_key, payload, QUIZ_LIST_TTL)
 
         return quizzes
 
@@ -450,11 +513,11 @@ class CanvasRepo(AccommodationRepo):
         """
         Fetch all courses for a term under this account.
 
-        Cached by ``term_id`` with a 30-day TTL.
+        Cached by ``term_id`` with a 30-day TTL, in its own namespace.
         """
         if self._cache is not None:
-            cached = await self._cache.get("courses", term_id)
-            if cached is not None:
+            cached = await self._cache.get(_TERM_COURSES_NS, term_id)
+            if isinstance(cached, list):
                 return Course.list_from_api(cached, term_id=term_id)
 
         payload = await self.client.get_paginated_json(
@@ -464,7 +527,7 @@ class CanvasRepo(AccommodationRepo):
         courses = Course.list_from_api(payload, term_id=term_id)
 
         if self._cache is not None:
-            await self._cache.set("courses", term_id, payload, CANVAS_TTLS["courses"])
+            await self._cache.set(_TERM_COURSES_NS, term_id, payload, CANVAS_TTLS["courses"])
 
         return courses
 
@@ -475,11 +538,9 @@ class CanvasRepo(AccommodationRepo):
         Fetch a single course, checking the cache before hitting Canvas.
         """
         if self._cache is not None:
-            cached = await self._cache.get("courses", course_id)
-            if cached is not None:
-                course = Course.from_api(cached)
-                if course is not None and course.enrollment_term_id == term_id:
-                    return course
+            course = _cached_course(await self._cache.get("courses", course_id))
+            if course is not None and course.enrollment_term_id == term_id:
+                return course
 
         payload = await self.client.get_json(f"/api/v1/courses/{course_id}")
         course = Course.from_api(payload)
@@ -572,11 +633,9 @@ class CanvasRepo(AccommodationRepo):
         Returns None if the course cannot be found or parsed.
         """
         if self._cache is not None:
-            cached = await self._cache.get("courses", course_id)
-            if cached is not None:
-                course = Course.from_api(cached)
-                if course is not None:
-                    return course
+            course = _cached_course(await self._cache.get("courses", course_id))
+            if course is not None:
+                return course
 
         try:
             payload = await self.client.get_json(f"/api/v1/courses/{course_id}")

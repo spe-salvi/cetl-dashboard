@@ -107,12 +107,14 @@ class TestRunTeacherActivityReport:
         assert seen["comment_workers"] == 5
         assert seen["base_url"] == BASE_URL
 
-    async def test_request_overrides_win_over_settings(self, monkeypatch):
-        """Search term and worker counts in the request override the env defaults."""
+    async def test_request_search_term_wins_and_worker_counts_come_from_settings(self, monkeypatch):
+        """The request's search term overrides the env default; worker counts always come from the env."""
         monkeypatch.setenv("TAR_SEARCH_TERM", "-ENV-")
+        monkeypatch.setenv("TAR_MAX_WORKERS", "3")
+        monkeypatch.setenv("TAR_COMMENT_WORKERS", "2")
         seen = {}
         _stub_run_report(monkeypatch, rows=[], seen=seen)
-        job = _submit({"term_id": 7, "search_term": "-ONLINE-", "max_workers": 3, "comment_workers": 2})
+        job = _submit({"term_id": 7, "search_term": "-ONLINE-", "max_workers": 9, "comment_workers": 9})
         await job._task
         assert seen["search_term"] == "-ONLINE-"
         assert seen["max_workers"] == 3
@@ -126,7 +128,7 @@ class TestRunTeacherActivityReport:
         ]
         _stub_run_report(monkeypatch, rows=rows)
 
-        job = _submit({"term_id": 1, "env": "live"})
+        job = _submit({"term_id": 1})
         await job._task
 
         assert job.result["rows"] == rows
@@ -134,7 +136,7 @@ class TestRunTeacherActivityReport:
         assert job.result["stats"]["course_count"] == 1
         assert job.result["stats"]["teacher_count"] == 1
         assert job.result["stats"]["warning_count"] == 0
-        assert job.result["stats"]["env"] == "live"
+        assert "env" not in job.result["stats"]
 
     async def test_course_and_teacher_counts_are_distinct(self, monkeypatch):
         """Several students in the same course/teacher count once; a second teacher counts separately."""
@@ -149,15 +151,14 @@ class TestRunTeacherActivityReport:
         stats = job.result["stats"]
         assert (stats["row_count"], stats["course_count"], stats["teacher_count"]) == (3, 1, 2)
 
-    async def test_beta_env_is_rejected(self, monkeypatch):
-        """env='beta' fails the job, since the automatic login only reaches the live instance."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "beta-tok")
-        _stub_run_report(monkeypatch, rows=[])
+    async def test_stray_env_still_runs_against_live(self, monkeypatch):
+        """An old request's env='beta' is ignored: the run uses live CANVAS_BASE_URL."""
+        seen = {}
+        _stub_run_report(monkeypatch, rows=[], seen=seen)
         job = _submit({"term_id": 1, "env": "beta"})
         await job._task
-        assert job.error is not None
-        assert "beta" in job.error
+        assert job.error is None
+        assert seen["base_url"] == BASE_URL
 
     async def test_pipeline_exception_fails_the_job(self, monkeypatch):
         """An error raised by the pipeline (e.g. an expired-session ScrapingError) marks the job FAILED with its message."""

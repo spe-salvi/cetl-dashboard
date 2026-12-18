@@ -6,17 +6,15 @@ A single job-driven flow (unlike portfolio_provisioning's two flows):
 same shape as every other tool in this monorepo), since even a
 dry-run scan of every course in a sub-account can take a while.
 
-Ported from the reference's ``api/schemas.py``. ``env`` is kept as a
-genuine per-request field (unlike delete_inactive/publish_courses/
-portfolio_provisioning's static, process-wide CANVAS_ENV) — see
-config.py's module docstring.
+Ported from the reference's ``api/schemas.py``. Runs always target live
+Canvas, so there is no ``env`` field.
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 
 class StartRunIn(BaseModel):
@@ -24,17 +22,18 @@ class StartRunIn(BaseModel):
 
     profile: str  # "faculty_awards" | "tenure_promotion"
     dry_run: bool = True
-    env: str = "live"  # "live" | "beta" | "test"
     emails: Optional[list[str]] = None  # required for search-mode profiles
     # Sub-account the copies are created in; blank = the profile's default.
     dest_account_id: Optional[int] = Field(default=None, gt=0)
-
-    @model_validator(mode="after")
-    def _check_env(self) -> "StartRunIn":
-        """Reject any env other than live, beta or test (FastAPI turns this into a 422)."""
-        if self.env not in ("live", "beta", "test"):
-            raise ValueError("env must be 'live', 'beta', or 'test'")
-        return self
+    # New course-code prefix (e.g. "FA26-"); blank = the profile's default.
+    # Only for profiles with a default_code_prefix (Faculty Awards).
+    # Letters, digits, '-', '_' and '.', up to 20 characters.
+    code_prefix: Optional[str] = Field(
+        default=None, min_length=1, max_length=20, pattern=r"^[A-Za-z0-9_.\-]+$",
+    )
+    # Profiles with supports_overwrite only (Tenure & Promotion): delete old
+    # destination courses whose code matches a new copy, after it succeeds.
+    overwrite: bool = False
 
 
 class JobCreated(BaseModel):
@@ -53,6 +52,8 @@ class CopyResultOut(BaseModel):
     error: Optional[str] = None
     email: Optional[str] = None
     username: Optional[str] = None
+    # Overwrite runs: old courses deleted (dry run: that would be deleted).
+    deleted_ids: list[int] = []
 
 
 class ProfileOut(BaseModel):
@@ -62,3 +63,8 @@ class ProfileOut(BaseModel):
     label: str
     source_mode: str  # "sub_accounts" | "search"
     dest_sub_account_id: int  # default destination; the form pre-fills it
+    # Default new-course-code prefix; null = the profile takes no prefix
+    # override, so the form hides the prefix toggle.
+    default_code_prefix: Optional[str] = None
+    code_suffix: str = ""  # added after every new code, e.g. "-R"
+    supports_overwrite: bool = False  # shows the form's Overwrite checkbox

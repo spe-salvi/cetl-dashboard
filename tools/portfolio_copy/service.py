@@ -19,10 +19,6 @@ calls replaced with ``job.emit("progress", ...)`` so a caller (the
 orchestration layer) can stream per-portfolio status over SSE. Real
 ``logging`` calls (errors, warnings that aren't user-facing progress)
 are kept as plain ``logger`` calls.
-
-Preserves the documented ``RunSummary.env`` bugfix: ``run()`` takes
-``env`` as an explicit argument and records exactly what was passed,
-rather than ever hardcoding "live".
 """
 
 from __future__ import annotations
@@ -33,10 +29,12 @@ from typing import Callable, Optional
 import httpx
 
 from elearning_shared.clients.canvas_client import CanvasClient
-from elearning_shared.exceptions import ElearningError
+from urllib.parse import urlsplit
+
+from elearning_shared.exceptions import CanvasApiError, ElearningError
 
 from tools.portfolio_copy import canvas_ops
-from tools.portfolio_copy.exceptions import PortfolioNotFoundError
+from tools.portfolio_copy.exceptions import PortfolioNotFoundError, TargetAccountNotFoundError
 from tools.portfolio_copy.models import Course, CopyResult, RunSummary
 from tools.portfolio_copy.profiles import CopyProfile
 
@@ -94,6 +92,8 @@ class PortfolioCopyService:
         self._emit = emit or (lambda *_a, **_k: None)
         self.copy_poll_interval = copy_poll_interval
         self.copy_timeout_seconds = copy_timeout_seconds
+        # Set by run() when overwrite is on: destination courses by code.
+        self._existing_by_code: Optional[dict[str, list[Course]]] = None
 
     # ------------------------------------------------------------------
     # Public entry point
@@ -102,8 +102,8 @@ class PortfolioCopyService:
     async def run(
         self,
         dry_run: bool = True,
-        env: str = "live",
         emails: Optional[list[str]] = None,
+        overwrite: bool = False,
     ) -> RunSummary:
         """
         Execute (or simulate) the portfolio copy for this service's
@@ -113,25 +113,60 @@ class PortfolioCopyService:
         raises ValueError if the active profile needs it and none was
         given.
 
+        overwrite=True (profiles with supports_overwrite only, else
+        ValueError): after each copy is confirmed, delete the courses
+        already directly in the destination sub-account whose code equals
+        the new copy's code. Courses not matching any new copy are left
+        alone. A dry run only reports what would be deleted. If the
+        destination can't be listed, the run fails before any write.
+
         Returns a RunSummary with per-portfolio CopyResult records.
         """
-        summary = RunSummary(dry_run=dry_run, env=env, profile=self.profile.key)
+        if overwrite and not self.profile.supports_overwrite:
+            raise ValueError(f"The '{self.profile.key}' profile does not support overwrite.")
+        if self.profile.source_mode == "search" and not emails:
+            raise ValueError(
+                f"The '{self.profile.key}' profile requires a list of emails "
+                "to search for, but none were given."
+            )
+        summary = RunSummary(dry_run=dry_run, profile=self.profile.key, overwrite=overwrite)
         mode = "DRY RUN" if dry_run else "EXECUTE"
-        logger.info("=== %s Portfolio Copy | %s | env=%s ===", self.profile.label, mode, env)
-        self._emit("start", profile=self.profile.key, mode=mode, env=env)
+        logger.info("=== %s Portfolio Copy | %s | overwrite=%s ===", self.profile.label, mode, overwrite)
+        self._emit("start", profile=self.profile.key, mode=mode)
+
+        # Check the target first, so a missing sub-account is one clear
+        # message before anything is read or written, dry run included.
+        dest = self.profile.dest_sub_account_id
+        if not await canvas_ops.account_exists(self._canvas, dest):
+            raise TargetAccountNotFoundError(
+                f"Sub-account {dest} does not exist on {self._canvas_host()}. "
+                "Check the Target account ID. Nothing was changed in Canvas."
+            )
+
         self._emit(
             "progress",
-            message=f"Copies will be created in account {self.profile.dest_sub_account_id}",
+            message=f"Copies will be created in account {dest}",
         )
+
+        # Overwrite: existing destination courses by code, read once up front.
+        self._existing_by_code = None
+        if overwrite:
+            existing = await canvas_ops.get_courses_directly_in(
+                self._canvas, self.profile.dest_sub_account_id,
+            )
+            self._existing_by_code = {}
+            for course in existing:
+                self._existing_by_code.setdefault(course.course_code, []).append(course)
+            self._emit(
+                "progress",
+                message=(f"Overwrite: {len(existing)} existing course(s) in account "
+                         f"{self.profile.dest_sub_account_id}; those whose code matches a new copy "
+                         f"will be {'listed' if dry_run else 'deleted after it copies'}"),
+            )
 
         if self.profile.source_mode == "sub_accounts":
             await self._run_sub_accounts(summary, dry_run=dry_run)
         else:
-            if not emails:
-                raise ValueError(
-                    f"The '{self.profile.key}' profile requires a list of emails "
-                    "to search for, but none were given."
-                )
             await self._run_search(summary, emails, dry_run=dry_run)
 
         self._log_summary(summary)
@@ -149,7 +184,12 @@ class PortfolioCopyService:
                 courses = await canvas_ops.get_courses(self._canvas, sub_account_id)
             except _ITEM_ERRORS as exc:
                 logger.error("Failed to fetch courses for %s: %s", label, exc)
-                self._emit("warning", message=f"Failed to fetch courses for {label}: {exc}")
+                if isinstance(exc, CanvasApiError) and exc.status_code == 404:
+                    message = (f"{label} (sub-account {sub_account_id}) does not exist on "
+                               f"{self._canvas_host()}, so its portfolios were not copied.")
+                else:
+                    message = f"Failed to fetch courses for {label}: {exc}"
+                self._emit("warning", message=message)
                 summary.sub_accounts_failed.append(label)
                 continue
 
@@ -173,7 +213,8 @@ class PortfolioCopyService:
         pairs = _parse_emails(emails)
         self._emit("progress", message=f"Processing {len(pairs)} email(s)")
 
-        for email, username in pairs:
+        for index, (email, username) in enumerate(pairs, start=1):
+            self._emit("progress", message=f"Looking up the portfolio for {email} ({index} of {len(pairs)})")
             try:
                 source = await canvas_ops.find_portfolio_by_username(
                     self._canvas, username, root_account_id=self.profile.root_account_id
@@ -202,6 +243,7 @@ class PortfolioCopyService:
             summary.portfolios_scanned += 1
             result = await self._copy_one(source, dry_run=dry_run, email=email, username=username)
             summary.results.append(result)
+            summary.old_courses_deleted += len(result.deleted_ids)
             if result.success:
                 summary.copies_succeeded += 1
             else:
@@ -238,7 +280,17 @@ class PortfolioCopyService:
             message=f"{email or ''} {username or ''} | {source.course_code} -> {new_code} (id={source.id})".strip(),
         )
 
+        # Overwrite: old destination courses with exactly the new code
+        # (never the source portfolio itself).
+        to_replace = [
+            c for c in (self._existing_by_code or {}).get(new_code, [])
+            if c.id != source.id
+        ]
+
         if dry_run:
+            if to_replace:
+                ids = ", ".join(str(c.id) for c in to_replace)
+                self._emit("progress", message=f"  Would delete old {new_code}: course(s) {ids}")
             return CopyResult(
                 source_id=source.id,
                 source_code=source.course_code,
@@ -246,30 +298,26 @@ class PortfolioCopyService:
                 success=True,
                 email=email,
                 username=username,
+                deleted_ids=[c.id for c in to_replace],
             )
 
         dest_id: Optional[int] = None
         try:
+            self._emit("progress", message=f"  Creating course {new_code} in account {self.profile.dest_sub_account_id}")
             dest_id = await canvas_ops.create_course(
                 self._canvas,
                 sub_account_id=self.profile.dest_sub_account_id,
                 name=new_name,
                 course_code=new_code,
             )
+            self._emit("progress", message=f"  Copying content into course {dest_id} (Canvas does this in the background)")
             await canvas_ops.copy_course(
                 self._canvas,
                 dest_course_id=dest_id,
                 source_course_id=source.id,
                 poll_interval=self.copy_poll_interval,
                 timeout_seconds=self.copy_timeout_seconds,
-            )
-            return CopyResult(
-                source_id=source.id,
-                source_code=source.course_code,
-                dest_id=dest_id,
-                success=True,
-                email=email,
-                username=username,
+                on_wait=self._copy_heartbeat(new_code, dest_id),
             )
         except _ITEM_ERRORS as exc:
             detail = str(exc) or exc.__class__.__name__
@@ -287,12 +335,79 @@ class PortfolioCopyService:
                 username=username,
             )
 
+        # The copy is confirmed; only now delete the old copies it replaces,
+        # so a failed copy never leaves anyone without a review course.
+        deleted: list[int] = []
+        failed: list[str] = []
+        for old in to_replace:
+            if old.id == dest_id:
+                continue
+            try:
+                await canvas_ops.delete_course(self._canvas, old.id)
+                deleted.append(old.id)
+                self._emit("progress", message=f"  Deleted old {new_code}: course {old.id}")
+            except _ITEM_ERRORS as exc:
+                failed.append(f"{old.id} ({exc or exc.__class__.__name__})")
+                logger.error("FAILED to delete old course %d (%s): %s", old.id, new_code, exc)
+
+        if failed:
+            detail = (f"Copied into course {dest_id}, but could not delete old course(s) "
+                      f"{', '.join(failed)}. Delete them by hand.")
+            self._emit("progress", message=f"  {detail}")
+            return CopyResult(
+                source_id=source.id,
+                source_code=source.course_code,
+                dest_id=dest_id,
+                success=False,
+                error=detail,
+                email=email,
+                username=username,
+                deleted_ids=deleted,
+            )
+
+        return CopyResult(
+            source_id=source.id,
+            source_code=source.course_code,
+            dest_id=dest_id,
+            success=True,
+            email=email,
+            username=username,
+            deleted_ids=deleted,
+        )
+
+    def _copy_heartbeat(self, new_code: str, dest_id: int):
+        """
+        on_wait callback for copy_course: every 30 seconds of waiting, say
+        which copy is still running, Canvas's state for it, how long it has
+        taken and when the tool will stop waiting.
+        """
+        last_reported = [0.0]
+        limit_min = self.copy_timeout_seconds / 60
+
+        def on_wait(state, elapsed: float) -> None:
+            if elapsed - last_reported[0] < 30:
+                return
+            last_reported[0] = elapsed
+            self._emit(
+                "progress",
+                message=(f"  Still copying {new_code} into course {dest_id}: Canvas says "
+                         f"'{state or 'unknown'}' after {elapsed / 60:.0f} min "
+                         f"(the tool stops waiting at {limit_min:.0f} min)"),
+            )
+
+        return on_wait
+
+    def _canvas_host(self) -> str:
+        """The Canvas host this run talks to (e.g. school.test.instructure.com), for messages."""
+        base_url = getattr(self._canvas, "base_url", "") or ""
+        return urlsplit(base_url).hostname or base_url or "this Canvas"
+
     def _log_summary(self, summary: RunSummary) -> None:
         """Log the final run summary (mode, portfolio/copy counts, not-found emails for search mode) at INFO/WARNING level."""
         mode = "DRY RUN" if summary.dry_run else "EXECUTE"
         logger.info(
-            "Run Summary [%s] profile=%s env=%s scanned=%d not_found=%d succeeded=%d failed=%d",
-            mode, summary.profile, summary.env,
+            "Run Summary [%s] profile=%s scanned=%d not_found=%d succeeded=%d failed=%d",
+            mode, summary.profile,
             summary.portfolios_scanned, summary.portfolios_not_found,
             summary.copies_succeeded, summary.copies_failed,
         )

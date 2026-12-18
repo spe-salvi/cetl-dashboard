@@ -77,6 +77,7 @@ class JsonRepo:
         quizzes_path: str | None = None,
         courses_path: str | None = None,
         quiz_assignments: dict[int, list[QuizAssignment]] | None = None,
+        student_sections: dict[int, dict[int, frozenset[int]]] | None = None,
     ):
         """Store the given file paths and eagerly build the in-memory catalog by reading and indexing them all."""
         self.participant_path = Path(participant_path) if participant_path else None
@@ -86,6 +87,7 @@ class JsonRepo:
         self.courses_path = Path(courses_path) if courses_path else None
         # No dump file for assignments: tests pass parsed objects by course.
         self._quiz_assignments = dict(quiz_assignments or {})
+        self._student_sections = dict(student_sections or {})
 
         self._participants_cache: dict[tuple[int, int, str], list[Participant]] = {}
         self._items_cache: dict[tuple[int, int, str], list[NewQuizItem]] = {}
@@ -294,6 +296,10 @@ class JsonRepo:
         )
         self._items_cache[key] = items
         return list(items)
+
+    async def list_student_sections(self, *, course_id: int) -> dict[int, frozenset[int]]:
+        """Students' sections given at construction for this course (none by default)."""
+        return dict(self._student_sections.get(course_id, {}))
 
     async def list_quiz_assignments(self, *, course_id: int) -> list[QuizAssignment]:
         """Quiz assignments given at construction for this course (none by default)."""

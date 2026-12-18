@@ -3,8 +3,8 @@
 Two separate reports about testing accommodations on Canvas quizzes
 (Classic Quizzes and New Quizzes):
 
-1. **Compare to CAS report.** CETL staff upload the Center for Academic
-   Success (CAS) approved-accommodations report once. Each audit then checks
+1. **Compare to Center for Student Success report.** CETL staff upload the
+   Center for Student Success (CAS) approved-accommodations report once. Each audit then checks
    a term, a course, a quiz, or a student against it, for the three things
    CAS approves that Canvas can show: **extra time**, **split tests** (a
    test divided into parts, usually taken on separate days) and **spell
@@ -13,10 +13,11 @@ Two separate reports about testing accommodations on Canvas quizzes
    at the start of a term and again after accommodation letters change.
 2. **Extensions & attempts.** A stand-alone list of every student who has
    been given a **date extension** (a per-student "Assign to" override whose
-   dates are later than everyone else's) or **additional attempts** on a
+   dates are later than the student would otherwise get: their section's
+   dates, or everyone's) or **additional attempts** on a
    quiz. Plain assignments aren't included.
    CAS doesn't approve these, so there's nothing to compare against: it's
-   just what instructors have set.
+   just what instructors have set. Run it as needed.
 
 > **Read-only.** The tool never changes anything in Canvas. It does log in
 > to Canvas in a headless browser as the backdoor admin account (to read
@@ -59,7 +60,7 @@ Dashboard page: **`/accommodations_audit`** ("Accommodations Audit").
 Pick a report with the two cards at the top of the page. Each keeps its own
 results, so you can switch back and forth.
 
-### Compare to CAS report
+### Compare to Center for Student Success report
 
 **1. CAS approved accommodations (sidebar, top).** Upload the CAS `.xlsx`
 export. It is validated and stored, and every later audit is compared
@@ -72,7 +73,7 @@ it; "Remove" deletes it.
 | Field | Meaning |
 |---|---|
 | Term | Term ID (`117`) or part of a term name (`Spring 2026`). Every matching term is used. |
-| Course | Course ID, or a name/code/SIS ID searched within the term. A course *name* needs a term as well. |
+| Course | Course ID, or a name/code/SIS ID searched within the term. A course *name* needs a term as well; without one the form and the API refuse it. |
 | Quiz | Quiz ID or part of a title. Needs a course. |
 | User | Canvas user ID, or a name/login/SIS ID search. Every matching user is audited. |
 | Engine | Both engines (default), Classic only, or New only. |
@@ -93,7 +94,7 @@ summary card shows rows found, run time, Canvas API calls, and cache hit
 rate. If some New Quizzes couldn't be read, a warning box lists them, so
 "no accommodations found" is never silent. Two tabs follow:
 
-- **CAS comparison**: counts of OK / Missing / Extra / Needs review, and a
+- **Center for Student Success comparison**: counts of OK / Missing / Extra / Needs review, and a
   findings table. The table defaults to "Needs attention" and can be
   filtered by kind or text. If no report was stored when the audit ran,
   this tab instead lets you upload a report for a one-off comparison.
@@ -141,12 +142,17 @@ choice; no CAS report and no accommodation types. **Run report** lists, one
 row per student per quiz:
 
 - **Date extension**: the student has an "Assign to" override on the quiz
-  whose due or available-until date is **later than everyone else's** (or
-  removes the close date). Details show the student's dates and everyone
-  else's due date. Left out: overrides that keep the same dates or pull
-  them earlier (in live data most overrides were these), and quizzes not
-  assigned to Everyone, such as split-test or make-up copies, which have
-  no everyone-dates to compare to.
+  whose due or available-until date is **later than they would otherwise
+  get** (or removes the close date). When the quiz has dates set per
+  section, that means later than the student's own section's dates (the
+  latest, if they're in more than one section); otherwise, later than
+  everyone's. Details show the student's dates and the usual due date,
+  labelled "their section" or "everyone"; the Excel sheet has the same in
+  "Usual dates from", "Usual due" and "Usual available until". Left out:
+  overrides that keep the same dates or pull them earlier (in live data
+  most overrides were these), and quizzes the student can see only through
+  their own override, such as split-test or make-up copies, which have no
+  usual dates to compare to.
 - **Additional attempts**: extra attempts above zero. Classic quizzes: the
   student's quiz submission. New Quizzes: the participant record the
   Moderate page writes to (read through the browser login), or the
@@ -214,7 +220,8 @@ time to work.
      `GET /users/:id/enrollments` (active student enrollments); course/quiz
      → direct.
 3. **Audit each step** for extra time and spell check, up to
-   `ACCOMMODATIONS_CONCURRENCY` (5) courses at a time
+   `ACCOMMODATIONS_CONCURRENCY` (5) courses at a time, and within a course
+   `service.QUIZ_CONCURRENCY` (4) quizzes at a time
    (`service.AccommodationService`). Skipped when only split test is ticked.
    For each quiz in a course:
    - quizzes: `GET /api/v1/courses/:id/quizzes` (classic) or
@@ -222,7 +229,8 @@ time to work.
    - submissions: `.../quizzes/:id/submissions` (classic) or
      `.../assignments/:id/submissions` (new): classic extra time;
    - New Quiz items: `GET /api/quiz/v1/courses/:id/quizzes/:id/items`:
-     spell check on essay questions;
+     spell check on essay questions (read only when spell check is
+     selected);
    - New Quiz extra time: the **New Quiz LTI service's**
      `/api/assignments/:lti_id/participants`. Getting there needs a Bearer
      token and the quiz's LTI ID, which only appear when a browser opens the
@@ -234,12 +242,15 @@ time to work.
      (live: participant 6507 was Canvas user 14091). Before any row is
      built, `service._resolve_participant_users` translates each one: by
      session (the Canvas submission's `external_tool_url` names the
-     participant session; exact, once the student has opened the quiz), else
+     participant's latest session; exact, once the student has opened the
+     quiz; every session of the participant is tried, one per attempt), else
      by `full_name` against the course roster
      (`GET /courses/:id/enrollments?type[]=StudentEnrollment`, read once per
      course per run), only when exactly one unmatched student has that name.
      Participants matched neither way are left out, with a warning when only
-     some of a quiz's participants fail.
+     some of a quiz's participants fail, and always when a participant left
+     out has extra time or attempts (the warning also says if the course
+     roster came back empty).
 4. **Split tests** (`split_tests.py`), when ticked: for each audited course,
    `GET /api/v1/courses/:id/assignments?include[]=overrides` lists every
    graded quiz (both engines) with its overrides. A quiz assigned to exactly
@@ -269,17 +280,29 @@ time to work.
    Once per course, read `GET /api/v1/courses/:id/assignments?include[]=overrides&override_assignment_dates=false`
    (without that flag Canvas reports override dates as the quiz's own dates,
    which hid most extensions); each student override at least a minute
-   later than the quiz's everyone-dates becomes a date-extension row
-   (`extensions.extension_rows`). A date an override leaves out is the
-   student keeping everyone's date.
+   later than the student's usual dates becomes a date-extension row
+   (`extensions.extension_rows`). The usual dates are those of the
+   section (or course-wide) overrides that reach the student, the most
+   lenient if several do, else the quiz's everyone-dates
+   (`extensions.usual_dates`). When a course has a quiz with dates per
+   section, its student enrollments are read once
+   (`repo.list_student_sections`, the same call that gives the roster) to
+   find each student's sections. A date an override leaves out is the
+   student keeping the quiz's own date.
 3. Enrich and filter test students as above. The browser is closed at the
    end, even on failure. No CAS report.
+   A Canvas error on one step (a course's submissions or assignments
+   can't be read, after retries) skips that step with a "Skipped …"
+   warning instead of failing the report.
 4. The job result holds `report_kind: "extensions"`, `rows`, `metrics`,
-   `warnings` (LTI problems, as in the audit) and `reconciliation: null`.
+   `warnings` (LTI problems, as in the audit, plus skipped courses) and
+   `reconciliation: null`.
 
 Terms, courses, quizzes and users are cached in the shared SQLite cache
-(TTLs from `CANVAS_TTLS`). Submissions, participants, items, enrollments
-and assignment overrides are always read live.
+(TTLs from `CANVAS_TTLS`, except quiz lists, kept an hour). Single courses
+are under the shared `courses` namespace; a term's course list is under
+`accommodations_audit:term_courses`. Submissions, participants, items,
+enrollments and assignment overrides are always read live.
 
 ## Files
 
@@ -287,7 +310,7 @@ and assignment overrides are always read live.
 - `schemas.py` — HTTP request/response models.
 - `orchestration.py` — `run_audit`, the CAS comparison pipeline (mode → plan → audit → split-test quiz lists → enrich → filter → compare), and `run_extensions_report`.
 - `split_tests.py` — finds a student's split-test quiz copies from a course's quiz list.
-- `extensions.py` — turns quiz overrides into date-extension rows and compares their dates with everyone's.
+- `extensions.py` — turns quiz overrides into date-extension rows, comparing each student's dates with their section's or everyone's.
 - `planner.py` — turns a scope into audit steps (`AuditScope`, `AuditStep`, `AuditPlanner`).
 - `resolver.py` — turns typed names into Canvas terms/courses/quizzes/users.
 - `service.py` — loads one quiz's data and builds audit rows; one evaluator per engine/type.
@@ -342,15 +365,60 @@ no test touches Canvas or launches a browser.
   from 0% to 100% at the end. It now moves after every quiz, names the
   course and quiz count, and says "Finding courses and quizzes…" while the
   courses are looked up.
+- **2026-12-01 — Quizzes with dates set per section.** A quiz assigned to
+  sections rather than to Everyone had none of its date extensions
+  reported, and on a quiz assigned to Everyone a student's override was
+  compared with everyone's dates rather than their section's, so a section
+  with later dates could look like an extension. Each student's override is
+  now compared with their own section's dates. Extensions reports on
+  multi-section courses run before this date may be incomplete or list
+  sections' normal dates as extensions.
+- **2026-12-03 — The extensions report dropped or failed on some New
+  Quizzes.**
+  - It read every New Quiz's questions although only spell check uses them,
+    and an error there failed the whole job. Questions are now read only
+    for spell check, and in the extensions report a Canvas error on one
+    course skips that course with a warning.
+  - A student who used more than one attempt was matched to Canvas only by
+    their first New Quiz session, while Canvas names the latest. Every
+    session is now tried, so they no longer fall back to name matching
+    (and get dropped when the name isn't unique).
+  - If no participant on a quiz could be matched, Moderate-page attempts
+    vanished without a message. Now there is always a warning when a
+    participant left out has extra time or attempts.
+- **2026-12-03 — A search for a student on one quiz covered the whole
+  course.** With both a user and a quiz filled in, both reports audited
+  every quiz in the course (logging in to each New Quiz) and the
+  extensions report listed the student's date extensions on all of them.
+  A search whose name matched several students dropped the quiz as well.
+  Now only the named quiz is audited and reported.
+- **2026-12-03 — A one-quiz search lost the course details.** The quiz
+  was audited without its course, so its rows had no course name, code,
+  SIS ID or term, and the CAS audit, which matches approvals on the SIS
+  course ID, listed every approval in that course as missing. The course
+  is now fetched for a quiz search too. **One-quiz CAS audits run before
+  this date showed false "missing" findings.**
+- **2026-12-03 — A course name without a term failed after the job
+  started.** The form suggested "CHM-115" works on its own, but a course
+  name is only searched within a term, so the job started and then failed.
+  The form and the API now refuse it straight away and ask for the term
+  (or the course's Canvas ID).
+- **2026-12-03 — Three caching and lookup bugs in the CAS audit.**
+  - A term's course list and a single course were cached under the same
+    key, so a term ID equal to a course ID read the wrong entry and failed.
+    Term lists now have their own namespace (old ones are ignored).
+  - Quiz lists were cached for a day, so a quiz made today was skipped
+    until tomorrow. They're now kept an hour.
+  - A course audited without its course details tried a lookup that could
+    never succeed and fell back to a blank course; it now looks the course
+    up by ID.
 
 ## Known limitations / TODO
 
-- **Extensions report, quizzes with dates set per section:** if a quiz isn't
-  assigned to Everyone, its date extensions aren't reported. If it is, a
-  student's override is compared with Everyone's dates rather than their own
-  section's, so a section with later dates can look like an extension. This
-  and the other open bugs are listed in `ROADMAP.md`, "Accommodations Audit
-  fixes".
+- **Extensions report, group dates:** a quiz with dates set for a student
+  group is compared with everyone's dates, not the group's. Group-dated
+  quizzes are rare here; the other open bugs are listed in `ROADMAP.md`,
+  "Accommodations Audit fixes".
 - CAS doesn't approve extra attempts or date extensions, so they aren't in
   the comparison; they're the stand-alone extensions report.
 - Split-test matching depends on the copy's title or on it being assigned
@@ -358,9 +426,16 @@ no test touches Canvas or launches a browser.
   section shows up as **missing**. Copies a student was given in a different
   course aren't looked for. Split-test copies without a CAS approval aren't
   flagged.
-- The Assignments API only covers graded quizzes. Ungraded classic
-  quizzes (practice quizzes, surveys) have no assignment, so their overrides
-  and split copies aren't seen.
+- Classic practice quizzes and ungraded surveys have no Canvas assignment,
+  so they're missing from the Assignments API, which is where date
+  extensions and split-test copies are read. Extra time and extra attempts
+  on them **are** checked (those come from the quiz list). What's missed:
+  a date extension on one isn't in the extensions report, and a split-test
+  copy made as a practice quiz isn't found (the approval shows as
+  missing). Graded quizzes, graded surveys and all New Quizzes are fully
+  covered. Reading those quizzes' overrides from
+  `/quizzes/:id/assignment_overrides` would close the gap, at one call per
+  such quiz.
 - New Quiz attempts need the browser login. Without it (or if it fails)
   only the Canvas submission's `extra_attempts` is read, and a warning says so.
 - A New Quiz participant who hasn't opened the quiz is matched to Canvas by
@@ -371,13 +446,15 @@ no test touches Canvas or launches a browser.
   service. For some Respondus LockDown quizzes the page sometimes stops at
   the launch step, so that quiz is skipped with a warning; a re-run usually
   gets it (the ID is cached once found).
-- Courses run `ACCOMMODATIONS_CONCURRENCY` (5) at a time, but quizzes within
-  a course one at a time, and each New Quiz not yet in the LTI ID cache needs
-  its own page visit in the one shared browser. A term's first run is the
-  slowest; later runs reuse the cached IDs.
+- Courses run `ACCOMMODATIONS_CONCURRENCY` (5) at a time and quizzes within
+  a course 4 at a time, but each New Quiz not yet in the LTI ID cache needs
+  its own page visit in the one shared browser, one at a time. A term's
+  first run is the slowest; later runs reuse the cached IDs.
 - Any error from the New Quiz service (login, token, missing LTI ID, or an
   HTTP error after retries) skips that quiz with a warning. An error from the
-  Canvas REST API itself still fails the whole job after retries.
+  Canvas REST API itself skips that course with a warning in the extensions
+  report, but still fails the whole CAS audit after retries (a skipped course
+  would show every approval in it as missing).
 - The New Quiz LTI host (`example.quiz-lti-pdx-prod.instructure.com`) is
   hard-coded.
 - Spell check can only be checked per quiz, not per student (a Canvas

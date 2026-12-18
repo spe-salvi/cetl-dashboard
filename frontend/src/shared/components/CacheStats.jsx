@@ -2,6 +2,8 @@
  * Shared-cache panel on the home page: shows the persistent cache's hit/miss
  * totals and one card per namespace, with a button to invalidate each.
  * Talks to the shell's /api/cache/stats and /api/cache/invalidate/{ns}.
+ * `canInvalidate` false (non-admins once permissions are enforced) hides the
+ * Invalidate buttons; the backend refuses the call too.
  */
 import { useState, useEffect, useCallback } from 'react'
 import styles from './CacheStats.module.css'
@@ -14,13 +16,35 @@ const ENTITY_LABELS = {
   users:          { label: 'Users',          ttl: '1 year' },
   external_tools: { label: 'External tools', ttl: '7 days' },
   sub_accounts:   { label: 'Sub-accounts',   ttl: '30 days' },
+  // Tool-owned namespaces are named "<tool>:<what>".
+  'accommodations_audit:lti_ids': {
+    label: 'New Quiz LTI IDs', tool: 'Accommodations Audit', ttl: 'Permanent',
+  },
+}
+
+/** "lti_ids" -> "Lti ids"; "accommodations_audit" -> "Accommodations audit". */
+function humanize(text) {
+  const words = text.replace(/_/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/**
+ * Display info for a namespace: its entry in ENTITY_LABELS, or, for one
+ * without a label yet, a readable version of its raw "<tool>:<what>" name.
+ */
+export function namespaceMeta(namespace) {
+  if (ENTITY_LABELS[namespace]) return ENTITY_LABELS[namespace]
+  const [first, ...rest] = namespace.split(':')
+  return rest.length
+    ? { label: humanize(rest.join(':')), tool: humanize(first), ttl: '' }
+    : { label: humanize(namespace), ttl: '' }
 }
 
 /**
  * Load cache stats on mount and render them; each card's Invalidate button
  * expires that namespace for every tool, then reloads the stats.
  */
-export default function CacheStats() {
+export default function CacheStats({ canInvalidate = true }) {
   const [namespaces, setNamespaces] = useState(null)
   const [totals, setTotals] = useState({ hits: 0, misses: 0 })
   const [loading, setLoading]     = useState(true)
@@ -54,7 +78,7 @@ export default function CacheStats() {
       const res = await fetch(`/api/cache/invalidate/${namespace}`, { method: 'POST' })
       if (!res.ok) throw new Error('Failed to invalidate')
       const data = await res.json()
-      setFlashMsg(`Invalidated ${data.invalidated} ${namespace} entries.`)
+      setFlashMsg(`Invalidated ${data.invalidated} entries in ${namespaceMeta(namespace).label}.`)
       setTimeout(() => setFlashMsg(null), 3000)
       await load()
     } catch (e) {
@@ -92,7 +116,7 @@ export default function CacheStats() {
 
       <div className={styles.grid}>
         {namespaces && Object.entries(namespaces).map(([namespace, info]) => {
-          const meta = ENTITY_LABELS[namespace] || { label: namespace, ttl: '' }
+          const meta = namespaceMeta(namespace)
           const hitPct = info.total > 0
             ? Math.round(info.valid / info.total * 100)
             : 0
@@ -100,9 +124,10 @@ export default function CacheStats() {
           return (
             <div className={styles.card} key={namespace}>
               <div className={styles.cardHeader}>
-                <span className={styles.entityLabel}>{meta.label}</span>
-                <span className={styles.ttlBadge}>TTL: {meta.ttl}</span>
+                <span className={styles.entityLabel} title={namespace}>{meta.label}</span>
+                {meta.ttl && <span className={styles.ttlBadge}>TTL: {meta.ttl}</span>}
               </div>
+              {meta.tool && <div className={styles.toolName}>{meta.tool}</div>}
 
               <div className={styles.stats}>
                 <div className={styles.stat}>
@@ -135,13 +160,15 @@ export default function CacheStats() {
                 </div>
               )}
 
-              <button
-                className={styles.invalidateBtn}
-                onClick={() => invalidate(namespace)}
-                disabled={invalidating === namespace || info.total === 0}
-              >
-                {invalidating === namespace ? 'Clearing…' : 'Invalidate'}
-              </button>
+              {canInvalidate && (
+                <button
+                  className={styles.invalidateBtn}
+                  onClick={() => invalidate(namespace)}
+                  disabled={invalidating === namespace || info.total === 0}
+                >
+                  {invalidating === namespace ? 'Clearing…' : 'Invalidate'}
+                </button>
+              )}
             </div>
           )
         })}

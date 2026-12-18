@@ -1,6 +1,7 @@
 /**
  * Results of the stand-alone "Extensions & attempts" report: every student
- * whose quiz dates are later than everyone else's, or who has additional
+ * whose quiz dates are later than they would otherwise be (their section's
+ * dates, or everyone's), or who has additional
  * attempts, filterable and paged, with the Excel download. No CAS standard
  * is involved. (Overrides with the same or earlier dates, and quizzes
  * assigned only to one student, are left out by the backend.)
@@ -38,8 +39,11 @@ export function describeGrant(row) {
   else if (row.quiz_lock_at) parts.push('no close date')
   if (d.unlock_at) parts.push(`opens ${formatDate(d.unlock_at)}`)
   if (parts.length === 0) parts.push('No dates set')
-  const everyone = row.quiz_due_at ? ` (everyone: due ${formatDate(row.quiz_due_at)})` : ''
-  return parts.join(', ') + everyone
+  // The dates the student would otherwise get: their section's when the quiz
+  // has dates per section, else everyone's.
+  const whose = d.compared_with === 'section' ? 'their section' : 'everyone'
+  const usual = row.quiz_due_at ? ` (${whose}: due ${formatDate(row.quiz_due_at)})` : ''
+  return parts.join(', ') + usual
 }
 
 /**

@@ -31,6 +31,15 @@ describe('ResultsTable', () => {
     expect(bodyRowCount()).toBe(3)
   })
 
+  it('says when the audit read Canvas Beta, and nothing on Live', () => {
+    const { unmount } = render(<ResultsTable rows={ROWS} downloadUrl={null} onReset={vi.fn()}
+      instance={{ key: 'beta', label: 'Beta', host: 'school.beta.instructure.com' }} />)
+    expect(screen.getByRole('note')).toHaveTextContent('Canvas Beta (school.beta.instructure.com), not live.')
+    unmount()
+    render(<ResultsTable rows={ROWS} downloadUrl={null} onReset={vi.fn()} instance={{ key: 'live', label: 'Live' }} />)
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  })
+
   it('filters by course name or SIS ID text', () => {
     render(<ResultsTable rows={ROWS} downloadUrl={null} onReset={vi.fn()} />)
     fireEvent.change(screen.getByLabelText('Filter by course or SIS ID'), { target: { value: 'bio-2' } })

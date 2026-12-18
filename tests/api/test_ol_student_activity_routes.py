@@ -175,20 +175,6 @@ class TestPostValidation:
         job_id = _start_and_wait(client, registry, {"term_id": 1})
         assert registry.get(job_id).result["stats"]["level_filter"] == "both"
 
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency is capped at 50."""
-        response = client.post(
-            "/api/ol_student_activity", json={"term_id": 1, "concurrency": 999},
-        )
-        assert response.status_code == 422
-
-    def test_submission_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Submission concurrency is capped at 20."""
-        response = client.post(
-            "/api/ol_student_activity", json={"term_id": 1, "submission_concurrency": 21},
-        )
-        assert response.status_code == 422
-
     def test_failing_threshold_above_100_returns_422(self, client, stub_work):
         """The failing threshold is a percentage (0-100)."""
         response = client.post(

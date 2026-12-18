@@ -10,7 +10,8 @@ but the original ``if/elif`` silently ignored ``required`` if both were
 passed — fixed there to actually raise ``ValueError``, and that fix is
 kept here.
 
-Segment profiles by semester type:
+Segment profiles by semester type (chosen from the term's name by
+``semester_type_for_term``):
 
   fa-sp (3 segments):
     grad_ol_one   — graduate courses in the first 8-week session (-OL-1)
@@ -161,6 +162,15 @@ def filter_by_code(
 
 # ── Segments ───────────────────────────────────────────────────────────────
 
+def semester_type_for_term(term_name: str | None) -> SemesterType:
+    """
+    The segment profile for a Canvas term, read from its name: a term
+    whose name contains "summer" (any case) is summer; every other term,
+    including one with no name, is fa-sp.
+    """
+    return "summer" if "summer" in (term_name or "").lower() else "fa-sp"
+
+
 def build_segments(courses: list[Course], semester_type: SemesterType) -> list[Segment]:
     """
     Divide the full course list into the ReadyGo feed segments appropriate
@@ -199,3 +209,48 @@ def segment_rows(segment: Segment) -> list[dict]:
         }
         for c in segment.courses
     ]
+
+
+# ── Changes since the previous run ─────────────────────────────────────────
+
+CHANGE_COLUMNS = ["change", "sisCourseIds", "courseCode", "canvasCourseId"]
+
+
+def segment_changes(previous: list[dict], current: list[Course]) -> list[dict]:
+    """
+    Rows listing how one segment differs from the same segment in the
+    previous run of the same term: ``added`` for courses now in it that
+    weren't before, ``removed`` for courses that were in it and no longer are.
+
+    `previous` is the segment's course list as saved by history.py
+    (``course_id``, ``course_code``, ``sis_course_id``). A course is
+    matched on its Canvas id *and* SIS id, so a course whose SIS id changed
+    shows as the old id removed and the new one added (the feed itself is
+    keyed on SIS ids). Added rows come first, each group sorted by course code.
+    """
+    def key(course_id, sis_id):
+        return (course_id, sis_id or "")
+
+    before = {key(p.get("course_id"), p.get("sis_course_id")): p for p in previous}
+    now = {key(c.course_id, c.sis_course_id): c for c in current}
+
+    added = [
+        {
+            "change": "added",
+            "sisCourseIds": c.sis_course_id or "",
+            "courseCode": c.course_code,
+            "canvasCourseId": c.course_id,
+        }
+        for k, c in now.items() if k not in before
+    ]
+    removed = [
+        {
+            "change": "removed",
+            "sisCourseIds": p.get("sis_course_id") or "",
+            "courseCode": p.get("course_code") or "",
+            "canvasCourseId": p.get("course_id"),
+        }
+        for k, p in before.items() if k not in now
+    ]
+    by_code = lambda r: (r["courseCode"], r["sisCourseIds"])  # noqa: E731
+    return sorted(added, key=by_code) + sorted(removed, key=by_code)

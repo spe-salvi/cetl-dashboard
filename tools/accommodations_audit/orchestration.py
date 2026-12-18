@@ -42,11 +42,12 @@ from elearning_shared import demo
 from elearning_shared.cache import RequestCache, SqliteCache
 from elearning_shared.clients.canvas_client import CanvasClient
 from elearning_shared.config import settings
+from elearning_shared.exceptions import CanvasApiError
 from elearning_shared.jobs import Job
 from elearning_shared.metrics import RunMetrics
 
 from tools.accommodations_audit.enrichment import Enricher
-from tools.accommodations_audit.extensions import extension_rows
+from tools.accommodations_audit.extensions import extension_rows, needs_sections
 from tools.accommodations_audit.split_tests import assigned_only_to, catalog_entry
 from tools.accommodations_audit.lti_id_cache import LtiIdCache
 from tools.accommodations_audit.lti_participants import DemoParticipantSource, LtiParticipantProvider
@@ -79,10 +80,11 @@ _TYPE_MAP = {
 # Of those, the ones the service evaluates quiz by quiz. Split test is
 # checked from the course quiz lists instead (split_tests.py).
 _SERVICE_TYPES = (AccommodationType.EXTRA_TIME, AccommodationType.SPELL_CHECK)
-# How many audit steps (roughly: courses) run at once. Each step already
-# fetches its quizzes concurrently inside the service; this bounds how many
-# courses are in flight. New Quiz logins stay one at a time (the LTI
-# provider's lock). ACCOMMODATIONS_CONCURRENCY=1 restores one-at-a-time.
+# How many audit steps (roughly: courses) run at once. This is the only
+# limit on steps; inside each one the service audits a few quizzes at a
+# time (service.QUIZ_CONCURRENCY). New Quiz logins stay one at a time (the
+# LTI provider's lock). ACCOMMODATIONS_CONCURRENCY=1 runs one course at a
+# time.
 DEFAULT_STEP_CONCURRENCY = 5
 
 
@@ -433,9 +435,7 @@ async def _run_audit(
         to read."""
         if not types:
             return []
-        return await _execute_step(
-            step, svc, semaphore=svc._semaphore, on_quiz=progress.on_quiz_for(step),
-        )
+        return await _execute_step(step, svc, on_quiz=progress.on_quiz_for(step))
 
     # Cancellation: shared Job.cancel() -> task.cancel() raises CancelledError
     # here, and the task group cancels every step still running.
@@ -515,15 +515,15 @@ async def _run_audit(
 # ---------------------------------------------------------------------------
 
 async def _courses_from_steps(repo, steps) -> dict[int, Any]:
-    """Each distinct course the steps cover, as a Course (fetched if a step lacks one)."""
+    """Each distinct course the steps cover, as a Course (fetched, all at once, if no step has it)."""
     courses: dict[int, Any] = {}
     for step in steps:
-        if step.course_id is None or step.course_id in courses:
-            continue
-        course = step.course
-        if course is None and hasattr(repo, "get_course_by_id"):
-            course = await repo.get_course_by_id(step.course_id)
-        courses[step.course_id] = course
+        if step.course_id is not None and courses.get(step.course_id) is None:
+            courses[step.course_id] = step.course
+    missing = [cid for cid, course in courses.items() if course is None]
+    if missing and hasattr(repo, "get_course_by_id"):
+        fetched = await asyncio.gather(*(repo.get_course_by_id(cid) for cid in missing))
+        courses.update(zip(missing, fetched))
     return courses
 
 
@@ -547,13 +547,15 @@ async def _build_quiz_catalog(repo, steps) -> list[dict[str, Any]]:
     async def course_entries(item) -> list[dict[str, Any]]:
         """Catalog entries for one course's graded quizzes."""
         course_id, course = item
-        entries = []
-        for quiz in await repo.list_quiz_assignments(course_id=course_id):
-            only = [await _student_sis_id(repo, uid) for uid in assigned_only_to(quiz)]
-            entries.append(catalog_entry(
-                quiz, course=course, student_only_sis_ids=[s for s in only if s],
-            ))
-        return entries
+        quizzes = await repo.list_quiz_assignments(course_id=course_id)
+        sis = await _sis_ids_by_user(repo, {uid for q in quizzes for uid in assigned_only_to(q)})
+        return [
+            catalog_entry(
+                quiz, course=course,
+                student_only_sis_ids=[s for s in (sis[uid] for uid in assigned_only_to(quiz)) if s],
+            )
+            for quiz in quizzes
+        ]
 
     courses = list((await _courses_from_steps(repo, steps)).items())
     per_course = await _run_bounded(courses, course_entries, limit=_step_concurrency())
@@ -569,8 +571,14 @@ async def _searched_student_sis_ids(repo, steps) -> set[str]:
         if step.user_id is not None:
             user_ids.add(step.user_id)
         user_ids.update(step.user_ids or ())
-    ids = {await _student_sis_id(repo, uid) for uid in user_ids}
-    return {s for s in ids if s}
+    return {s for s in (await _sis_ids_by_user(repo, user_ids)).values() if s}
+
+
+async def _sis_ids_by_user(repo, user_ids) -> dict[int, str | None]:
+    """``_student_sis_id`` for each distinct user, looked up all at once."""
+    unique = list(dict.fromkeys(user_ids))
+    found = await asyncio.gather(*(_student_sis_id(repo, uid) for uid in unique))
+    return dict(zip(unique, found))
 
 
 # ---------------------------------------------------------------------------
@@ -607,8 +615,8 @@ async def _run_extensions_report(
     cleanups: list,
 ) -> dict[str, Any]:
     """
-    List every student with a later-than-everyone date extension or
-    additional attempts on a quiz.
+    List every student with a date extension (later than their section's
+    or everyone's dates) or additional attempts on a quiz.
 
     Same scope rules as the audit (term / course / quiz / user, names or
     IDs) but no CAS report. Overrides come from the Assignments API;
@@ -672,21 +680,56 @@ async def _run_extensions_report(
                 )
             return assignments_by_course[course_id]
 
+    sections_by_course: dict[int, dict[int, frozenset[int]]] = {}
+    section_locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    async def _student_sections(course_id: int, quizzes: list) -> dict[int, frozenset[int]]:
+        """
+        Each student's sections, read once per course and only when one of
+        its quizzes has dates set per section.
+        """
+        if not needs_sections(quizzes):
+            return {}
+        async with section_locks[course_id]:
+            if course_id not in sections_by_course:
+                sections_by_course[course_id] = await repo.list_student_sections(
+                    course_id=course_id,
+                )
+            return sections_by_course[course_id]
+
+    skipped: list[str] = []
+
     async def _report_step(step) -> list:
+        """
+        One step's rows; on a Canvas error, none, with a warning.
+
+        A term-wide report shouldn't die because one course's submissions or
+        assignments can't be read, so that course is skipped and named in
+        the warnings. Anything that isn't a Canvas error still fails the job.
+        """
+        try:
+            return await _report_step_rows(step)
+        except CanvasApiError as exc:
+            label = _step_label(step)
+            logger.warning("Extensions report %s: skipped %s: %s", job.id, label, exc)
+            skipped.append(f"Skipped {label}: Canvas returned an error ({exc}).")
+            return []
+
+    async def _report_step_rows(step) -> list:
         """Extra-attempt rows plus date-extension rows for one step."""
-        attempt_rows = await _execute_step(
-            step, svc, semaphore=svc._semaphore, on_quiz=progress.on_quiz_for(step),
-        )
+        attempt_rows = await _execute_step(step, svc, on_quiz=progress.on_quiz_for(step))
         rows = [r for r in attempt_rows if r.has_accommodation]
         users = None
         if step.kind == StepKind.USER:
             users = step.user_ids if step.user_ids is not None else {step.user_id}
+        quizzes = await _course_assignments(step.course_id)
         rows.extend(extension_rows(
-            await _course_assignments(step.course_id),
+            quizzes,
             course=courses.get(step.course_id) or step.course,
             engines=[step.engine],
-            quiz_id=step.quiz_id if step.kind == StepKind.QUIZ else None,
+            quiz_id=step.quiz_id,  # set on QUIZ steps and on user + quiz searches
             user_ids=users,
+            sections_by_student=await _student_sections(step.course_id, quizzes),
         ))
         return rows
 
@@ -711,7 +754,7 @@ async def _run_extensions_report(
         "Extensions report %s complete: %d rows, %.1fs total",
         job.id, len(all_rows), metrics.elapsed_seconds(),
     )
-    warnings = list(repo.lti_warnings)
+    warnings = list(repo.lti_warnings) + skipped
     for w in warnings:
         logger.warning("Extensions report %s: %s", job.id, w)
     return {

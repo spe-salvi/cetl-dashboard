@@ -452,10 +452,18 @@ class CanvasClient:
         modes and follows Canvas's URL verbatim for every subsequent
         page in this call.
 
+        **Page size** — Canvas REST endpoints (``/api/v1/``) return 10
+        items a page unless asked for more, so ``per_page=100`` (Canvas's
+        usual maximum; larger values are clamped) is added when the caller
+        didn't pass one. Other APIs on the same host, such as the New
+        Quizzes API (``/api/quiz/v1/``), are left as they are.
+
         Does not cache — callers who want cached items should call the
         matching ``get_<entity>`` method per item, or cache manually.
         """
         base_params = dict(params or {})
+        if "/api/v1/" in path and "per_page" not in base_params:
+            base_params["per_page"] = _DEFAULT_PER_PAGE
         page_num = 1
         following_bookmark = False
         next_url: str | None = None

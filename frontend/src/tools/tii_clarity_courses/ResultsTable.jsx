@@ -1,24 +1,33 @@
 /**
  * Results table for a finished Clarity scan: text and Clarity-type filters,
- * 100-row pages, the Excel download link, and a "New scan" button.
+ * 100-row pages, the Excel download link, and a "New scan" button. The course
+ * and assignment cells link to the item in Canvas (opened in a new tab).
  */
 import { useState, useMemo } from 'react'
 import styles from './ResultsTable.module.css'
 
 const COLUMNS = [
-  { key: 'course_id',        label: 'Course (SIS ID)', width: 170 },
-  { key: 'assignment_name',  label: 'Assignment',      width: 220 },
+  { key: 'course_id',        label: 'Course (SIS ID)', width: 170, urlKey: 'course_url' },
+  { key: 'assignment_name',  label: 'Assignment',      width: 220, urlKey: 'assignment_url' },
   { key: 'clarity_type',     label: 'Clarity Type',    width: 140 },
   { key: 'assignment_id',    label: 'Assignment ID',   width: 110 },
 ]
 
 const PAGE_SIZE = 100
 
-/** One table cell; empty values show a dash and id columns use a monospace font. */
-function Cell({ col, value }) {
-  if (!value && value !== 0) return <span className={styles.dash}>—</span>
+/**
+ * One table cell; id columns use a monospace font, and a column with a urlKey
+ * links to that URL in a new tab. An empty value shows a dash, unless the cell
+ * has a link: then the link text says what it opens (a course with no SIS ID).
+ */
+function Cell({ col, value, url }) {
+  const empty = !value && value !== 0
+  if (empty && !url) return <span className={styles.dash}>—</span>
   const isMono = col.key === 'course_id' || col.key === 'assignment_id'
-  return <span className={isMono ? styles.mono : undefined} title={String(value)}>{value}</span>
+  const text = empty ? `Open ${col.key === 'course_id' ? 'course' : 'assignment'}` : value
+  const content = <span className={isMono ? styles.mono : undefined} title={String(text)}>{text}</span>
+  if (!url) return content
+  return <a className={styles.link} href={url} target="_blank" rel="noreferrer">{content}</a>
 }
 
 /** Filterable, paginated list of the Clarity assignments the scan found. */
@@ -106,7 +115,7 @@ export default function ResultsTable({ rows, downloadUrl, onReset }) {
               <tr key={`${row.assignment_id}-${i}`} className={styles.tr}>
                 {COLUMNS.map(col => (
                   <td key={col.key} className={styles.td}>
-                    <Cell col={col} value={row[col.key]} />
+                    <Cell col={col} value={row[col.key]} url={col.urlKey ? row[col.urlKey] : null} />
                   </td>
                 ))}
               </tr>

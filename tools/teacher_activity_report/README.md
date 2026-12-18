@@ -49,8 +49,6 @@ Form inputs:
 | Term | yes | Canvas term, picked by name (e.g. "Spring 2027"). |
 | Account ID | no | Defaults to `CANVAS_ACCOUNT_ID`. |
 | Online-section marker (advanced) | no | Course search text; defaults to `TAR_SEARCH_TERM` / `-OL-`. |
-| Concurrency (advanced) | no | 1–50 threads for API calls and scraping; default 20. |
-| Submissions concurrency (advanced) | no | 1–20 threads for the heavy submissions endpoint; default 5. |
 
 If the automatic login isn't configured, the form shows a warning before
 you run. While a run is going you see each phase message and can press
@@ -74,7 +72,7 @@ All under `/api/teacher_activity_report`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/config` | `{auto_login_available}` — whether the backdoor login env vars are set. |
-| POST | `` | Start a run (body: `term_id`, optional `account_id`, `env`, `search_term`, `max_workers`, `comment_workers`). 202 with `{job_id}`; 422 on bad input. |
+| POST | `` | Start a run (body: `term_id`, optional `account_id`, `search_term`). Worker counts come from `TAR_MAX_WORKERS` / `TAR_COMMENT_WORKERS`. 202 with `{job_id}`; 422 on bad input. |
 | GET | `/{job_id}` | Job snapshot; `result.rows` is replaced by `result.row_count`. |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then `result` / `error` / `cancelled`. |
 | GET | `/{job_id}/rows` | Report rows as JSON (409 until the job succeeds). |
@@ -92,7 +90,6 @@ All under `/api/teacher_activity_report`.
 | `TAR_SEARCH_TERM` | `-OL-` | Course search text marking online sections. |
 | `TAR_MAX_WORKERS` | `20` | Thread pool size for API calls and scraping. |
 | `TAR_COMMENT_WORKERS` | `5` | Thread pool size for the submissions+comments endpoint. |
-| `CANVAS_BASE_URL_BETA`, `CANVAS_TOKEN_BETA` | — | Read by the config, but runs with `env: "beta"` are currently rejected (the login only works on live). |
 
 ## How it works
 
@@ -101,7 +98,7 @@ Canvas web UI as the admin account configured in `.env`.
 
 1. `routes.start_run` validates the request and submits
    `orchestration.run_teacher_activity_report` to the job registry.
-2. The orchestrator rejects `env != "live"` and missing login settings,
+2. The orchestrator rejects missing login settings (runs always use live Canvas),
    then logs in with Playwright (`elearning_shared.web_login`,
    including MFA) to get a `canvas_session` cookie, CSRF token and the
    browser's User-Agent.
@@ -145,7 +142,7 @@ Failure handling:
 - `orchestration.py` — job entry point: validation, automatic login, thread bridge, stats.
 - `service.py` — the sync pipeline: teacher pairs, comment stats, scraping, formatting.
 - `canvas_client.py` — small sync `requests` client for Canvas REST (retry and pagination).
-- `config.py` — `TAR_*` settings and the beta credentials.
+- `config.py` — `TAR_*` settings.
 - `exceptions.py` — `TeacherActivityCanvasError`, `ScrapingError`.
 - `tests/unit/` — tests for the client, config, orchestration and service.
 - Route tests: `tests/api/test_teacher_activity_report_routes.py`.
@@ -165,8 +162,7 @@ cd frontend; npx vitest run src/tools/teacher_activity_report
 - Comment counts are matched by student **name**: the scraped name has to
   equal the student's sortable or display name. If it doesn't, that
   student's comment columns show 0. This only goes to the debug log.
-- Only the live instance is supported (`env: "beta"` passes validation but
-  the run fails); the beta settings and `_resolve_base_url` beta branch are unused.
+- Runs always use live Canvas: the automatic login only works there.
 - `course_count` in the summary counts distinct SIS course ids, so courses
   without an SIS id aren't counted (their rows are still in the report).
 - Teacher and course lookups aren't cached: the same teacher is fetched

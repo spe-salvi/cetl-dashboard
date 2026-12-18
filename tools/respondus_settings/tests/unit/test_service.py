@@ -20,6 +20,7 @@ from tools.respondus_settings.service import (
     CourseInfo,
     RespondusSettingsService,
     _item_publication_errors,
+    _lockdown_tab_visible,
     _page_errors,
     _tab_error,
 )
@@ -67,6 +68,37 @@ class TestTabError:
         assert _tab_error(False) == [
             "The LockDown Browser Tab is not Enabled for Students to View!"
         ]
+
+
+class TestLockdownTabVisible:
+    def test_hidden_tab_is_not_enabled(self):
+        """Canvas lists a turned-off tab with hidden: true (as in every course where it's off)."""
+        tabs = [{"label": "LockDown Browser", "hidden": True, "visibility": "admins"}]
+        assert _lockdown_tab_visible(tabs) is False
+
+    def test_turned_on_tab_with_admins_visibility_is_enabled(self):
+        """A turned-on LockDown Browser tab: Canvas reports it as admins-only, and it still counts."""
+        tabs = [{"label": "LockDown Browser", "hidden": None, "visibility": "admins"}]
+        assert _lockdown_tab_visible(tabs) is True
+
+    @pytest.mark.parametrize("hidden", [None, False])
+    @pytest.mark.parametrize("visibility", ["public", "members", "admins", None])
+    def test_not_hidden_tab_is_enabled(self, hidden, visibility):
+        """Any LockDown Browser tab that isn't hidden counts as turned on, whatever its visibility."""
+        tabs = [{"label": "LockDown Browser", "hidden": hidden, "visibility": visibility}]
+        assert _lockdown_tab_visible(tabs) is True
+
+    def test_other_visible_tabs_dont_count(self):
+        """Only the LockDown Browser tab matters, not other visible tabs."""
+        tabs = [
+            {"label": "Home", "visibility": "public"},
+            {"label": "LockDown Browser", "hidden": True, "visibility": "admins"},
+        ]
+        assert _lockdown_tab_visible(tabs) is False
+
+    def test_no_tab_is_not_visible(self):
+        """A course without the tab listed at all has it not visible."""
+        assert _lockdown_tab_visible([]) is False
 
 
 class TestPageErrors:
@@ -179,7 +211,8 @@ class TestAggregationBugFixed:
             if "/tabs" in url:
                 return httpx.Response(200, json=[{"label": "LockDown Browser"}])
             if "quiz/v1" in url:
-                return httpx.Response(200, json=[])
+                # A real Respondus exam, so the course needs the items below.
+                return httpx.Response(200, json=[{"id": "n1", "title": "Respondus Final Exam"}])
             if "/quizzes" in url:
                 return httpx.Response(200, json=[])
             if "/pages" in url:
@@ -227,7 +260,9 @@ class TestAggregationBugFixed:
             url = str(request.url)
             if "/tabs" in url:
                 return httpx.Response(200, json=[{"label": "LockDown Browser"}])
-            if "quiz/v1" in url or "/quizzes" in url:
+            if "quiz/v1" in url:
+                return httpx.Response(200, json=[{"id": "n1", "title": "Respondus Final Exam"}])
+            if "/quizzes" in url:
                 return httpx.Response(200, json=[])
             if "/pages" in url:
                 # Healthy item matched AFTER files in this run.
@@ -278,7 +313,7 @@ class TestListCourses:
             """Fake Canvas for this test: answers each request by URL."""
             calls.append(str(request.url))
             return httpx.Response(200, json=[
-                {"id": 1, "sis_course_id": "S1", "name": "A", "enrollment_term_id": 100},
+                {"id": 1, "sis_course_id": "202610-BIO-101-OL-A", "name": "A", "enrollment_term_id": 100},
             ])
 
         svc = _service_with_handler(handler)
@@ -287,17 +322,82 @@ class TestListCourses:
         assert len(courses) == 2  # one call per term, each returning one course
         assert len(calls) == 2
 
-    async def test_missing_sis_id_defaults_to_na(self):
-        """A course with no SIS id is reported as "N/A"."""
+    async def test_keeps_only_online_courses(self):
+        """Only courses whose SIS id contains "-OL-" are audited; on-campus sections are dropped."""
         def handler(request):
-            """Fake Canvas for this test: answers each request by URL."""
+            """Fake Canvas for this test: one online and two on-campus sections."""
             return httpx.Response(200, json=[
-                {"id": 1, "name": "A", "enrollment_term_id": 100},
+                {"id": 1, "sis_course_id": "202610-PHL-212-OL-C", "name": "Ethics OL"},
+                {"id": 2, "sis_course_id": "202610-PHL-212-D", "name": "Ethics"},
+                {"id": 3, "sis_course_id": "202610-BIO-426-J-L", "name": "Cell Physiology Lab"},
             ])
 
         svc = _service_with_handler(handler)
         courses = await svc.list_courses([100])
-        assert courses[0].sis_course_id == "N/A"
+        assert [c.course_id for c in courses] == [1]
+
+    async def test_on_ground_keeps_every_non_online_section(self):
+        """on_ground keeps on-campus and hybrid sections and drops online ones."""
+        def handler(request):
+            """Fake Canvas for this test: one online, one on-campus and one hybrid section."""
+            return httpx.Response(200, json=[
+                {"id": 1, "sis_course_id": "202610-PHL-212-OL-C", "name": "Ethics OL"},
+                {"id": 2, "sis_course_id": "202610-PHL-212-D", "name": "Ethics"},
+                {"id": 3, "sis_course_id": "202610-BUS-601-HY-A", "name": "Hybrid"},
+            ])
+
+        svc = _service_with_handler(handler)
+        courses = await svc.list_courses([100], "on_ground")
+        assert [c.course_id for c in courses] == [2, 3]
+
+    async def test_all_keeps_online_and_on_ground(self):
+        """all keeps every section with an SIS id."""
+        def handler(request):
+            """Fake Canvas for this test: one online and one on-campus section."""
+            return httpx.Response(200, json=[
+                {"id": 1, "sis_course_id": "202610-PHL-212-OL-C", "name": "Ethics OL"},
+                {"id": 2, "sis_course_id": "202610-PHL-212-D", "name": "Ethics"},
+            ])
+
+        svc = _service_with_handler(handler)
+        courses = await svc.list_courses([100], "all")
+        assert [c.course_id for c in courses] == [1, 2]
+
+    @pytest.mark.parametrize("delivery", ["online", "on_ground", "all"])
+    async def test_course_without_sis_id_skipped_in_every_mode(self, delivery):
+        """A course with no SIS id (a sandbox, a training shell) isn't a section, whatever the mode."""
+        def handler(request):
+            """Fake Canvas for this test: courses with a missing and a null SIS id."""
+            return httpx.Response(200, json=[
+                {"id": 1, "name": "Sandbox"},
+                {"id": 2, "name": "Training", "sis_course_id": None},
+            ])
+
+        svc = _service_with_handler(handler)
+        assert await svc.list_courses([100], delivery) == []
+
+    async def test_unknown_delivery_raises(self):
+        """An unknown mode is a programming error, not a silent empty run."""
+        def handler(request):
+            """Fake Canvas for this test: one course."""
+            return httpx.Response(200, json=[{"id": 1, "sis_course_id": "X-OL-1"}])
+
+        svc = _service_with_handler(handler)
+        with pytest.raises(ValueError):
+            await svc.list_courses([100], "hybrid")
+
+    async def test_marker_must_be_delimited(self):
+        """"OL" inside another part of the SIS id (e.g. a "SOL" subject) doesn't make a course online."""
+        def handler(request):
+            """Fake Canvas for this test: SIS ids that contain OL but not -OL-."""
+            return httpx.Response(200, json=[
+                {"id": 1, "sis_course_id": "202610-SOL-101-A", "name": "A"},
+                {"id": 2, "sis_course_id": "202610-BIO-101-OLA", "name": "B"},
+            ])
+
+        svc = _service_with_handler(handler)
+        assert await svc.list_courses([100]) == []
+
 
 
 # ---------------------------------------------------------------------------
@@ -346,8 +446,8 @@ def _healthy_course_handler(request):
 
 
 class TestListCoursesRequests:
-    async def test_sends_per_page_100_and_term_filter(self):
-        """The course listing asks for 100 per page (Canvas defaults to 10) and filters by term."""
+    async def test_sends_per_page_100_term_and_published_filters(self):
+        """The course listing asks for 100 per page (Canvas defaults to 10), filters by term, and skips unpublished courses."""
         seen = []
 
         def handler(request):
@@ -360,6 +460,7 @@ class TestListCoursesRequests:
 
         assert seen[0]["per_page"] == "100"
         assert seen[0]["enrollment_term_id"] == "117"
+        assert seen[0]["published"] == "true"
 
     async def test_later_pages_keep_original_params_despite_broken_link_next(self):
         """Pagination reissues our params rather than following a Link.next that dropped the filters."""
@@ -371,10 +472,10 @@ class TestListCoursesRequests:
             if request.url.params.get("page") == "1":
                 return httpx.Response(
                     200,
-                    json=[{"id": 1, "name": "A"}],
+                    json=[{"id": 1, "sis_course_id": "X-OL-1", "name": "A"}],
                     headers={"Link": '<https://canvas.test/api/v1/accounts/1/courses?page=2&per_page=10>; rel="next"'},
                 )
-            return httpx.Response(200, json=[{"id": 2, "name": "B"}])
+            return httpx.Response(200, json=[{"id": 2, "sis_course_id": "X-OL-2", "name": "B"}])
 
         svc = _service_with_handler(handler)
         courses = await svc.list_courses([117])
@@ -383,23 +484,23 @@ class TestListCoursesRequests:
         assert seen[1]["page"] == "2"
         assert seen[1]["per_page"] == "100"
         assert seen[1]["enrollment_term_id"] == "117"
+        assert seen[1]["published"] == "true"
 
     async def test_null_name_defaults_to_unknown(self):
-        """A course with a null name and SIS id gets "Unknown"/"N/A" so report rows always hold strings."""
+        """A course with a null name gets "Unknown" so report rows always hold strings."""
         def handler(request):
             """Fake Canvas for this test: answers each request by URL."""
-            return httpx.Response(200, json=[{"id": 1, "name": None, "sis_course_id": None}])
+            return httpx.Response(200, json=[{"id": 1, "name": None, "sis_course_id": "X-OL-1"}])
 
         svc = _service_with_handler(handler)
         courses = await svc.list_courses([100])
         assert courses[0].course_name == "Unknown"
-        assert courses[0].sis_course_id == "N/A"
 
     async def test_course_records_the_term_it_was_listed_under(self):
         """Each CourseInfo carries the term id it was fetched for."""
         def handler(request):
             """Fake Canvas for this test: answers each request by URL."""
-            return httpx.Response(200, json=[{"id": int(request.url.params["enrollment_term_id"])}])
+            return httpx.Response(200, json=[{"id": int(request.url.params["enrollment_term_id"]), "sis_course_id": "X-OL-1"}])
 
         svc = _service_with_handler(handler)
         courses = await svc.list_courses([100, 200])
@@ -486,6 +587,8 @@ class TestAuditCourseScenarios:
                     {"id": 1, "title": "Lockdown Video", "published": False},
                     {"id": 2, "title": "Lockdown Download", "published": False},
                 ])
+            if "/quizzes" in str(request.url) and "quiz/v1" not in str(request.url):
+                return httpx.Response(200, json=[{"id": 9, "title": "Respondus Midterm"}])
             return httpx.Response(200, json=[])
 
         svc = _service_with_handler(handler)
@@ -563,6 +666,22 @@ class TestPerCourseFailures:
         assert result.error_message is not None
         assert result.items == []
 
+    async def test_hidden_tab_reported_as_not_enabled(self):
+        """Regression: a course whose LockDown Browser tab is listed but hidden gets the tab error."""
+        def handler(request):
+            """Fake Canvas for this test: the tab is listed but hidden from students."""
+            if "/tabs" in str(request.url):
+                return httpx.Response(200, json=[
+                    {"label": "Home", "visibility": "public"},
+                    {"label": "LockDown Browser", "hidden": True, "visibility": "admins"},
+                ])
+            return httpx.Response(200, json=[])
+
+        svc = _service_with_handler(handler)
+        result = await svc.audit_course(_course())
+        assert result.tab_visible is False
+        assert "The LockDown Browser Tab is not Enabled for Students to View!" in result.errors
+
     async def test_unexpected_payload_is_reported_not_raised(self):
         """A malformed Canvas payload fails just that course, naming the exception type."""
         def handler(request):
@@ -574,3 +693,62 @@ class TestPerCourseFailures:
         svc = _service_with_handler(handler)
         result = await svc.audit_course(_course())
         assert result.error_message.startswith("AttributeError")
+
+
+class TestOnlyNeededItemsAreJudged:
+    """Placement is checked for the items a course needs, each on its best-placed copy."""
+
+    @staticmethod
+    def _handler(new_quizzes, files, modules):
+        """A fake course with the LockDown Browser tab on and no Classic quizzes or pages."""
+        def handler(request):
+            url = str(request.url)
+            if "/tabs" in url:
+                return httpx.Response(200, json=[{"label": "LockDown Browser"}])
+            if "quiz/v1" in url:
+                return httpx.Response(200, json=new_quizzes)
+            if "/files" in url and "QuickStart" in str(request.url.params):
+                return httpx.Response(200, json=files)
+            if "/modules" in url:
+                return httpx.Response(200, json=modules)
+            return httpx.Response(200, json=[])
+        return handler
+
+    async def test_classic_guide_in_a_new_quizzes_course_is_not_flagged(self):
+        """A stray Classic guide in Files of a New Quizzes-only course isn't a problem."""
+        svc = _service_with_handler(self._handler(
+            new_quizzes=[{"id": "1", "title": "Respondus Final"}],
+            files=[{"id": 9, "filename": "RLDB-QuickStartGuide-Instructure-Student.pdf", "hidden": True}],
+            modules=[]))
+        result = await svc.audit_course(_course())
+        assert not any("Missing from the Module" in e or "not Published" in e for e in result.errors)
+        assert result.has_new_exam and not result.has_classic_exam
+
+    async def test_course_without_exams_has_no_item_errors(self):
+        """Without Respondus exams no item is needed, so none is judged."""
+        svc = _service_with_handler(self._handler(
+            new_quizzes=[], files=[{"id": 9, "filename": "RLDB-QuickStartGuide-New.pdf", "hidden": True}],
+            modules=[]))
+        result = await svc.audit_course(_course())
+        assert result.errors == []
+        assert not result.has_exams
+
+    async def test_stray_copy_is_not_flagged_when_another_is_placed(self):
+        """A guide in a published module plus an unlinked copy in Files: no placement error."""
+        svc = _service_with_handler(self._handler(
+            new_quizzes=[{"id": "1", "title": "Respondus Final"}],
+            files=[{"id": 9, "filename": "RLDB-QuickStartGuide-CanvasNewQuizzes-Student.pdf", "hidden": False},
+                   {"id": 10, "filename": "RLDB-QuickStartGuide-CanvasNewQuizzes-Student-1.pdf", "hidden": True}],
+            modules=[{"id": 1, "published": True, "items": [{"id": 5, "type": "File", "content_id": 9}]}]))
+        result = await svc.audit_course(_course())
+        assert not any("Missing from the Module" in e or "not Published" in e for e in result.errors)
+        assert sum(1 for i in result.items if i.item_type == "File") == 2  # both still listed
+
+    async def test_unplaced_needed_guide_is_flagged(self):
+        """The needed guide with no copy in a module is still reported."""
+        svc = _service_with_handler(self._handler(
+            new_quizzes=[{"id": "1", "title": "Respondus Final"}],
+            files=[{"id": 9, "filename": "RLDB-QuickStartGuide-CanvasNewQuizzes-Student.pdf", "hidden": False}],
+            modules=[]))
+        result = await svc.audit_course(_course())
+        assert "A Page (that exists in the course) is Missing from the Module!" in result.errors

@@ -47,6 +47,17 @@
   font-family: var(--font-display);
   font-size: 1rem;
   color: var(--navy);
+  min-width: 0;
+  overflow-wrap: anywhere;   /* a long name wraps instead of spilling out of the card */
+  font-weight: 600;
+}
+
+.ttlBadge { flex-shrink: 0; }
+
+.toolName {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: -0.25rem;
 }
 
 .ttlBadge {

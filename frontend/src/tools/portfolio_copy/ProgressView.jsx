@@ -35,7 +35,9 @@ export default function ProgressView({ progress, summary, error, onReset }) {
 
   return (
     <div className={styles.container}>
-      <p className={styles.phase}>{isComplete ? (summary.dry_run ? 'Dry run complete' : 'Run complete') : 'Copying portfolios…'}</p>
+      <p className={styles.phase}>
+        {isComplete ? (summary.dry_run ? 'Dry run complete' : 'Run complete') : 'Copying portfolios…'}
+      </p>
 
       {progress?.desc && <p className={styles.desc}>{progress.desc}</p>}
 
@@ -53,6 +55,12 @@ export default function ProgressView({ progress, summary, error, onReset }) {
           )}
           <StatPill label="succeeded" value={summary.copies_succeeded?.toLocaleString()} />
           <StatPill label="failed" value={summary.copies_failed?.toLocaleString()} />
+          {summary.overwrite && (
+            <StatPill
+              label={summary.dry_run ? 'old to delete' : 'old deleted'}
+              value={(summary.old_courses_deleted ?? 0).toLocaleString()}
+            />
+          )}
         </div>
       )}
 

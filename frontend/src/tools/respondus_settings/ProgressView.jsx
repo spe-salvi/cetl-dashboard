@@ -10,11 +10,23 @@ function StatPill({ label, value }) {
   )
 }
 
+const AUDIT_LABELS = { running: 'Auditing…', done: 'Audit complete', failed: 'Audit failed' }
+
+/** The audit's summary figures. */
+function auditPills(stats) {
+  return [
+    { label: 'courses', value: stats.total_courses?.toLocaleString() },
+    { label: 'with errors', value: stats.courses_with_errors?.toLocaleString() },
+    stats.api_errors > 0 && { label: 'API errors', value: stats.api_errors },
+  ].filter(Boolean)
+}
+
 /**
- * Sidebar card body: a progress bar while the audit runs, the stat pills
- * once it completes, or the error box with a "Start over" button.
+ * Sidebar card body: a progress bar while a job runs, its figures once it
+ * completes, or the error box with a "Start over" button. `labels` and
+ * `pills` default to the audit's; the update passes its own.
  */
-export default function ProgressView({ progress, stats, error, onReset }) {
+export default function ProgressView({ progress, stats, error, onReset, labels = AUDIT_LABELS, pills }) {
   const isComplete = !!stats
 
   if (error) {
@@ -23,7 +35,7 @@ export default function ProgressView({ progress, stats, error, onReset }) {
         <div className={styles.errorBox}>
           <span className={styles.errorIcon}>✕</span>
           <div>
-            <p className={styles.errorTitle}>Audit failed</p>
+            <p className={styles.errorTitle}>{labels.failed}</p>
             <p className={styles.errorMsg}>{error}</p>
           </div>
         </div>
@@ -37,7 +49,7 @@ export default function ProgressView({ progress, stats, error, onReset }) {
   return (
     <div className={styles.container}>
       <p className={styles.phase}>
-        {isComplete ? 'Audit complete' : 'Auditing…'}
+        {isComplete ? labels.done : labels.running}
       </p>
 
       {progress.desc && (
@@ -58,13 +70,9 @@ export default function ProgressView({ progress, stats, error, onReset }) {
         <span className={styles.mono}>{progress.pct ?? 0}%</span>
       </div>
 
-      {isComplete && stats && (
+      {isComplete && (
         <div className={styles.metrics}>
-          <StatPill label="courses"     value={stats.total_courses?.toLocaleString()} />
-          <StatPill label="with errors" value={stats.courses_with_errors?.toLocaleString()} />
-          {stats.api_errors > 0 && (
-            <StatPill label="API errors" value={stats.api_errors} />
-          )}
+          {(pills || auditPills(stats)).map(p => <StatPill key={p.label} label={p.label} value={p.value} />)}
         </div>
       )}
     </div>

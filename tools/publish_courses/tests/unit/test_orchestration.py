@@ -275,8 +275,9 @@ class TestFiltersAndOptions:
 
 
 class TestConcurrencyAndEvents:
-    async def test_concurrency_limits_in_flight_writes(self):
+    async def test_concurrency_limits_in_flight_writes(self, monkeypatch):
         """No more than `concurrency` course writes are in flight at once."""
+        monkeypatch.setattr("tools.publish_courses.orchestration.DEFAULT_CONCURRENCY", 2)
         in_flight = 0
         peak = 0
 
@@ -295,7 +296,7 @@ class TestConcurrencyAndEvents:
             return httpx.Response(200, json=[_course(i, f"C{i}", total_students=1) for i in range(1, 9)])
 
         job = _submit(_canvas_with_handler(handler),
-                      {"term_id": 1, "action": "publish", "dry_run": False, "concurrency": 2})
+                      {"term_id": 1, "action": "publish", "dry_run": False})
         await job._task
         assert job.result["stats"]["counts"] == {"success": 8}
         assert peak == 2

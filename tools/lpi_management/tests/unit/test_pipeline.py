@@ -34,7 +34,7 @@ def _fake_canvas(handler) -> CanvasClient:
     return CanvasClient(base_url="https://fake.instructure.com", token="fake-token", http_client=http_client)
 
 
-def _donald_asci_handler(request: httpx.Request) -> httpx.Response:
+def _dana_sample_handler(request: httpx.Request) -> httpx.Response:
     """Fake Canvas that answers every user lookup with Dana Sample."""
     return httpx.Response(200, json={"name": "Dana Sample", "sortable_name": "Sample, Dana"})
 
@@ -82,7 +82,7 @@ async def test_full_pipeline_produces_the_expected_request_list(fake_pipeline_in
 
     section_master_result = load_section_master(section_master_path)
     nat_sci_core_codes = load_nat_sci_core_codes(nat_sci_core_path)
-    canvas = _fake_canvas(_donald_asci_handler)
+    canvas = _fake_canvas(_dana_sample_handler)
 
     result = await run_pipeline(
         section_master_result,

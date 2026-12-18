@@ -27,7 +27,7 @@ usage type.
 
 4. Open <http://localhost:5173/ms_lti_report>.
 
-**First run:** Read-only. One term. The form's **Beta** option needs `CANVAS_BASE_URL_BETA` / `CANVAS_TOKEN_BETA` in `.env`.
+**First run:** Read-only. One term. Scans always run on live Canvas.
 
 Without the frontend, the backend's own page <http://localhost:8000/docs> lists this
 tool's endpoints under `ms_lti_report` and can call them directly. A 503 error names a
@@ -44,8 +44,6 @@ Form inputs:
 |---|---|---|
 | Account ID | no | Canvas account to list courses from. Blank uses `CANVAS_ACCOUNT_ID`. |
 | Term | yes | Canvas term, picked by name (e.g. "Spring 2027"). |
-| Canvas instance | no | `Live` (default) or `Beta`. Beta is greyed out unless the beta credentials are configured. |
-| Concurrency | no | Courses scanned at once, 1–100. Blank uses `MS_LTI_MAX_WORKERS` (default 20). |
 
 While it runs, a progress bar shows "Scanned N/M course(s)". When it finishes, a
 summary shows **courses scanned**, **courses with matches** and **types found**.
@@ -73,8 +71,7 @@ Mounted at `/api/ms_lti_report`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/config` | `{beta_configured}`: whether beta Canvas credentials are set |
-| POST | `` (root) | Start a scan. Body: `{term_id, account_id?, env?: "live"\|"beta", concurrency?: 1–100}`. Returns `202 {job_id}`. |
+| POST | `` (root) | Start a scan. Body: `{term_id, account_id?}`. Returns `202 {job_id}`. |
 | GET | `/{job_id}` | Job snapshot (status, stats; rows collapsed to `row_count`) |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then `result` / `error` / `cancelled` |
 | GET | `/{job_id}/rows` | Full result rows as JSON (409 until the job succeeds) |
@@ -87,21 +84,18 @@ Mounted at `/api/ms_lti_report`.
 |---|---|---|
 | `CANVAS_BASE_URL`, `CANVAS_TOKEN` | required | Live Canvas (shared settings) |
 | `CANVAS_ACCOUNT_ID` | required if the form leaves Account ID blank | Account whose courses are listed |
-| `CANVAS_BASE_URL_BETA`, `CANVAS_TOKEN_BETA` | unset | Beta Canvas. Needed only when `env=beta`; without them the Beta option is disabled and a beta job fails with a config error. |
-| `MS_LTI_MAX_WORKERS` | `20` | Default concurrency. Non-numeric or < 1 falls back to 20. |
+| `MS_LTI_MAX_WORKERS` | `20` | How many courses are scanned at once. Non-numeric or < 1 falls back to 20. |
 
 ## How it works
 
 **Read-only: this tool never writes to Canvas.** It only issues GET requests.
 
-1. The route validates the request (`term_id` required, `env` must be live/beta,
-   concurrency 1–100) and submits `run_ms_lti_report` as a background job.
-2. The orchestrator picks the Canvas client. For live it uses the shared
-   client. For beta it builds a client from the beta credentials that reuses
-   the shared connection pool and cache.
+1. The route validates the request (`term_id` required) and submits
+   `run_ms_lti_report` as a background job.
+2. The orchestrator uses the dashboard's shared (live) Canvas client.
 3. It lists the term's courses with
    `GET /api/v1/accounts/:account_id/courses?enrollment_term_id=:term_id`.
-4. Each course is scanned concurrently, at most `concurrency` at a time. For each course
+4. Each course is scanned concurrently, at most `MS_LTI_MAX_WORKERS` at a time. For each course
    `service.scan_course` fetches three surfaces in parallel:
    - `GET /api/v1/courses/:id/tabs`
    - `GET /api/v1/courses/:id/modules`, then `GET /api/v1/courses/:id/modules/:module_id/items` per module
@@ -111,17 +105,17 @@ Mounted at `/api/ms_lti_report`.
 6. A course that fails (e.g. Canvas 403/500) is logged, reported as a
    `warning` event, and counted in `stats.courses_failed`. The rest of the
    batch continues. One progress event is emitted per course.
-7. The result is `{rows, stats, metrics}`, where `stats` holds `env`,
+7. The result is `{rows, stats, metrics}`, where `stats` holds
    `term_id`, `courses_found`, `types_found`, `courses_with_matches` and
    `courses_failed`. If nothing matched, a warning is emitted.
 
 ## Files
 
-- `routes.py`: FastAPI router: config, start, status, stream, rows, xlsx download, cancel.
+- `routes.py`: FastAPI router: start, status, stream, rows, xlsx download, cancel.
 - `schemas.py`: Pydantic request/response models (`MsLtiRequest`, `JobCreated`, `MsLtiRowResponse`).
-- `orchestration.py`: job body: resolves live/beta client, lists courses, fans out scans, builds stats.
+- `orchestration.py`: job body: lists courses, fans out scans, builds stats.
 - `service.py`: detection rules and per-course Canvas fetches (`scan_course`).
-- `config.py`: `MsLtiSettings`: beta credentials and `MS_LTI_MAX_WORKERS`.
+- `config.py`: `MsLtiSettings`: `MS_LTI_MAX_WORKERS`.
 - `tests/unit/`: unit tests for config, service and orchestration.
 - `frontend/src/tools/ms_lti_report/`: React page (`MsLtiPage`), form, progress view, results table, and the `useMsLtiReport` hook.
 

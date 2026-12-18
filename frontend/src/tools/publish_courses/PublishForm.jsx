@@ -14,7 +14,6 @@ export default function PublishForm({ onSubmit, onAbort, disabled, running }) {
   const [action, setAction] = useState('publish')
   const [modality, setModality] = useState('all')
   const [dryRun, setDryRun] = useState(true)
-  const [concurrency, setConcurrency] = useState(20)
   const [error, setError] = useState('')
 
   /** Checks the inputs, builds the request body, and hands it to onSubmit (or shows an error). */
@@ -33,13 +32,9 @@ export default function PublishForm({ onSubmit, onAbort, disabled, running }) {
       setError('Term ID must be a whole number.')
       return
     }
-    if (concurrency < 1 || concurrency > 50) {
-      setError('Concurrency must be between 1 and 50.')
-      return
-    }
     setError('')
 
-    const payload = { action, modality, dry_run: dryRun, concurrency: Number(concurrency) }
+    const payload = { action, modality, dry_run: dryRun }
     if (useTermName) payload.term_name = termName.trim()
     else payload.term_id = Number(termId)
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
@@ -140,20 +135,6 @@ export default function PublishForm({ onSubmit, onAbort, disabled, running }) {
           </span>
         </span>
       </label>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-        <input
-          id="concurrency"
-          className={styles.input}
-          type="number"
-          min={1}
-          max={50}
-          value={concurrency}
-          onChange={e => setConcurrency(e.target.value)}
-          disabled={disabled}
-        />
-      </div>
 
       {!dryRun && (
         <div className={styles.warnBox}>

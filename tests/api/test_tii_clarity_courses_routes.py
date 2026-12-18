@@ -29,6 +29,8 @@ def _stub_row():
     return {
         "assignment_id": 50, "course_id": "THE-101-OL-A",
         "assignment_name": "Essay 1", "clarity_type": "Writing Clarity",
+        "course_url": "https://canvas.example.edu/courses/7",
+        "assignment_url": "https://canvas.example.edu/courses/7/assignments/50",
     }
 
 
@@ -43,7 +45,7 @@ def _use_result(monkeypatch, rows, captured=None):
         return {
             "rows": rows,
             "stats": {
-                "env": request_data.get("env", "live"), "terms": request_data.get("terms") or [101],
+                "terms": request_data.get("terms") or [101],
                 "terms_scanned": 1, "terms_failed": [], "courses_found": 1,
                 "courses_failed": [], "assignments_found": len(rows),
             },
@@ -98,21 +100,6 @@ class TestPostValidation:
         assert response.status_code == 202
         assert response.json()["job_id"]
 
-    def test_invalid_env_returns_422(self, client, stub_work):
-        """Only live and beta are accepted for env."""
-        response = client.post(BASE, json={"env": "staging"})
-        assert response.status_code == 422
-
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency above 50 is rejected."""
-        response = client.post(BASE, json={"concurrency": 999})
-        assert response.status_code == 422
-
-    def test_concurrency_zero_returns_422(self, client, stub_work):
-        """Concurrency below 1 is rejected."""
-        response = client.post(BASE, json={"concurrency": 0})
-        assert response.status_code == 422
-
     def test_non_integer_terms_returns_422(self, client, stub_work):
         """Term ids must be integers."""
         response = client.post(BASE, json={"terms": ["fall"]})
@@ -124,10 +111,12 @@ class TestPostValidation:
         response = client.post(BASE, json={"account_id": 0})
         assert response.status_code == 422
 
-    def test_beta_env_accepted(self, client, stub_work):
-        """env=beta is a valid choice."""
-        response = client.post(BASE, json={"env": "beta"})
-        assert response.status_code == 202
+    def test_stray_env_is_ignored(self, client, registry, monkeypatch):
+        """An old client still sending env (the removed live/beta choice) is accepted and env is dropped."""
+        captured = []
+        _use_result(monkeypatch, [], captured)
+        _start_and_wait(client, registry, {"env": "beta", "terms": [111]})
+        assert captured == [{"account_id": None, "terms": [111]}]
 
     def test_custom_terms_accepted(self, client, stub_work):
         """A list of integer term ids is accepted."""
@@ -135,42 +124,27 @@ class TestPostValidation:
         assert response.status_code == 202
 
     def test_request_fields_reach_orchestrator(self, client, registry, monkeypatch):
-        """The validated body is handed to the orchestrator unchanged, with defaults filled in."""
+        """The validated body reaches the orchestrator with defaults filled in; a stray concurrency is dropped."""
         captured = []
         _use_result(monkeypatch, [], captured)
         _start_and_wait(client, registry, {"terms": [111], "account_id": 7, "concurrency": 5})
-        assert captured == [{"account_id": 7, "env": "live", "terms": [111], "concurrency": 5}]
+        assert captured == [{"account_id": 7, "terms": [111]}]
 
 
 class TestConfig:
-    def test_reports_default_terms_and_beta_configured(self, client, monkeypatch):
-        """With beta credentials set, /config reports beta as available."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "tok")
+    def test_reports_default_terms_only(self, client):
+        """/config reports the default term list and nothing about a beta instance."""
         response = client.get(f"{BASE}/config")
         assert response.status_code == 200
         body = response.json()
         assert isinstance(body["default_terms"], list)
-        assert body["beta_configured"] is True
-
-    def test_reports_beta_not_configured(self, client, monkeypatch):
-        """Without beta credentials, /config reports beta as unavailable."""
-        monkeypatch.delenv("CANVAS_BASE_URL_BETA", raising=False)
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        response = client.get(f"{BASE}/config")
-        assert response.status_code == 200
-        assert response.json()["beta_configured"] is False
+        assert set(body) == {"default_terms"}
 
     def test_reports_terms_from_env(self, client, monkeypatch):
         """default_terms reflects the TII_TERMS env var."""
         monkeypatch.setenv("TII_TERMS", "201,202")
         assert client.get(f"{BASE}/config").json()["default_terms"] == [201, 202]
 
-    def test_half_configured_beta_is_not_configured(self, client, monkeypatch):
-        """A beta URL without a token still counts as not configured."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        assert client.get(f"{BASE}/config").json()["beta_configured"] is False
 
 
 class TestGetJob:
@@ -212,7 +186,10 @@ class TestGetRows:
 
     def test_null_fields_from_canvas_do_not_500(self, client, registry, monkeypatch):
         """A row with null SIS id and name (as Canvas can send) still serialises."""
-        row = {"assignment_id": 9, "course_id": None, "assignment_name": None, "clarity_type": "Standard Clarity"}
+        row = {
+            "assignment_id": 9, "course_id": None, "assignment_name": None, "clarity_type": "Standard Clarity",
+            "course_url": None, "assignment_url": None,
+        }
         _use_result(monkeypatch, [row])
         job_id = _start_and_wait(client, registry)
         response = client.get(f"{BASE}/{job_id}/rows")
@@ -294,16 +271,30 @@ class TestDownload:
         assert f"tii_clarity_courses_{job_id[:8]}.xlsx" in cd
 
     def test_xlsx_has_reference_headers_and_rows(self, client, stub_work, registry):
-        """The sheet uses the reference tool's column names and order, one row per assignment."""
+        """The sheet keeps the reference tool's four columns first, then the two URL columns."""
         job_id = _start_and_wait(client, registry)
         content = client.get(f"{BASE}/{job_id}/download").content
 
         wb = openpyxl.load_workbook(io.BytesIO(content))
         assert wb.sheetnames == ["TII Clarity Assignments"]
         values = list(wb["TII Clarity Assignments"].iter_rows(values_only=True))
-        assert values[0] == ("assignmentIds", "sisCourseIds", "assignmentNames", "clarityType")
-        assert values[1] == (50, "THE-101-OL-A", "Essay 1", "Writing Clarity")
+        assert values[0] == ("assignmentIds", "sisCourseIds", "assignmentNames", "clarityType", "courseUrl", "assignmentUrl")
+        assert values[1] == (
+            50, "THE-101-OL-A", "Essay 1", "Writing Clarity",
+            "https://canvas.example.edu/courses/7",
+            "https://canvas.example.edu/courses/7/assignments/50",
+        )
         assert len(values) == 2
+
+    def test_xlsx_urls_are_plain_text_not_hyperlinks(self, client, stub_work, registry):
+        """The URL cells hold the address as text, with no Excel hyperlink attached."""
+        job_id = _start_and_wait(client, registry)
+        ws = openpyxl.load_workbook(io.BytesIO(client.get(f"{BASE}/{job_id}/download").content)).active
+        assert ws["E2"].value == "https://canvas.example.edu/courses/7"
+        assert ws["F2"].value == "https://canvas.example.edu/courses/7/assignments/50"
+        assert ws["E2"].hyperlink is None
+        assert ws["F2"].hyperlink is None
+        assert ws._hyperlinks == []
 
     def test_download_with_empty_rows(self, client, registry, monkeypatch):
         """A scan with no matches still downloads a valid xlsx with just the header row."""
@@ -315,7 +306,7 @@ class TestDownload:
         assert response.content[:2] == b"PK"
         wb = openpyxl.load_workbook(io.BytesIO(response.content))
         values = list(wb.active.iter_rows(values_only=True))
-        assert values == [("assignmentIds", "sisCourseIds", "assignmentNames", "clarityType")]
+        assert values == [("assignmentIds", "sisCourseIds", "assignmentNames", "clarityType", "courseUrl", "assignmentUrl")]
 
     def test_unicode_and_null_values_written(self, client, registry, monkeypatch):
         """Non-ASCII names and a missing SIS id are written without error."""
@@ -326,7 +317,7 @@ class TestDownload:
         job_id = _start_and_wait(client, registry)
         wb = openpyxl.load_workbook(io.BytesIO(client.get(f"{BASE}/{job_id}/download").content))
         row = list(wb.active.iter_rows(values_only=True))[1]
-        assert row == (1, None, "Ensayo — Teología", "Standard Clarity")
+        assert row == (1, None, "Ensayo — Teología", "Standard Clarity", None, None)
 
     def test_incomplete_returns_409(self, client, hanging_job):
         """No download while the scan is still running."""

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class GkActivityRequest(BaseModel):
-    """Body of ``POST /api/gk_student_activity``: which term to report on, plus tuning knobs."""
+    """Body of ``POST /api/gk_student_activity``: which term to report on, plus optional overrides."""
 
     account_id: int | None = Field(
         None, description="Account to scan. Defaults to CANVAS_ACCOUNT_ID if omitted.",
@@ -20,7 +20,6 @@ class GkActivityRequest(BaseModel):
         None, description="SIS-course-id substring marking a GK section. "
                            "Defaults to GK_ACTIVITY_SEARCH_TERM / '-GK'.",
     )
-    concurrency: int = Field(20, ge=1, le=50, description="Concurrent Canvas requests (enrollments, student profiles).")
 
     @model_validator(mode="after")
     def _validate(self) -> "GkActivityRequest":

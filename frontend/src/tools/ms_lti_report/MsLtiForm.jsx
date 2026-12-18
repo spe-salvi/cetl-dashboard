@@ -1,29 +1,15 @@
-/** Scan settings form for the MS LTI Report: account, term, live/beta Canvas, and concurrency. */
-import { useState, useEffect } from 'react'
+/** Scan settings form for the MS LTI Report: account and term. Scans always run on live Canvas. */
+import { useState } from 'react'
 import styles from './MsLtiForm.module.css'
 import TermPicker from '../../shared/components/TermPicker.jsx'
 
-const API_BASE = '/api/ms_lti_report'
-
 /**
  * Collects and checks the scan inputs, then hands a JSON payload to onSubmit.
- * On mount it asks /config whether beta Canvas is set up and disables the
- * Beta option when it isn't.
  */
 export default function MsLtiForm({ onSubmit, onAbort, disabled, running }) {
   const [accountId, setAccountId] = useState('')
-  const [env, setEnv] = useState('live')
   const [termId, setTermId] = useState('')
-  const [betaConfigured, setBetaConfigured] = useState(true)
-  const [concurrency, setConcurrency] = useState('')
   const [error, setError] = useState('')
-
-  useEffect(() => {
-    fetch(`${API_BASE}/config`)
-      .then(r => r.json())
-      .then(cfg => setBetaConfigured(!!cfg.beta_configured))
-      .catch(() => {})
-  }, [])
 
   /** Validate the inputs, show the first problem found, or submit the payload. */
   function handleSubmit(e) {
@@ -41,19 +27,10 @@ export default function MsLtiForm({ onSubmit, onAbort, disabled, running }) {
       setError('Account ID must be a number.')
       return
     }
-    if (env === 'beta' && !betaConfigured) {
-      setError('Beta Canvas isn’t configured (CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA).')
-      return
-    }
-    if (concurrency && (concurrency < 1 || concurrency > 100)) {
-      setError('Concurrency must be between 1 and 100.')
-      return
-    }
     setError('')
 
-    const payload = { term_id: Number(termId), env }
+    const payload = { term_id: Number(termId) }
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
-    if (concurrency) payload.concurrency = Number(concurrency)
 
     onSubmit(payload, setError)
   }
@@ -82,37 +59,6 @@ export default function MsLtiForm({ onSubmit, onAbort, disabled, running }) {
           value={termId}
           onChange={setTermId}
           accountId={accountId}
-          disabled={disabled}
-        />
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="env">Canvas instance</label>
-        <select
-          id="env"
-          className={styles.input}
-          value={env}
-          onChange={e => setEnv(e.target.value)}
-          disabled={disabled}
-        >
-          <option value="live">Live</option>
-          <option value="beta" disabled={!betaConfigured}>
-            Beta{betaConfigured ? '' : ' (not configured)'}
-          </option>
-        </select>
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-        <input
-          id="concurrency"
-          className={styles.input}
-          type="number"
-          min={1}
-          max={100}
-          placeholder="Defaults to 20"
-          value={concurrency}
-          onChange={e => setConcurrency(e.target.value)}
           disabled={disabled}
         />
       </div>

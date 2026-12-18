@@ -16,8 +16,6 @@ export default function TeacherActivityForm({ onSubmit, onAbort, disabled, runni
   // null until /config answers, so the warning doesn't flash on load.
   const [autoLogin, setAutoLogin] = useState(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const [maxWorkers, setMaxWorkers] = useState('')
-  const [commentWorkers, setCommentWorkers] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -47,8 +45,6 @@ export default function TeacherActivityForm({ onSubmit, onAbort, disabled, runni
     const payload = { term_id: Number(termId) }
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
     if (searchTerm.trim()) payload.search_term = searchTerm.trim()
-    if (maxWorkers.trim()) payload.max_workers = Number(maxWorkers.trim())
-    if (commentWorkers.trim()) payload.comment_workers = Number(commentWorkers.trim())
 
     onSubmit(payload, setError)
   }
@@ -116,39 +112,6 @@ export default function TeacherActivityForm({ onSubmit, onAbort, disabled, runni
               disabled={disabled}
               autoComplete="off"
             />
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="max_workers">Concurrency</label>
-            <input
-              id="max_workers"
-              className={styles.input}
-              type="number"
-              min={1}
-              max={50}
-              placeholder="Defaults to 20"
-              value={maxWorkers}
-              onChange={e => setMaxWorkers(e.target.value)}
-              disabled={disabled}
-            />
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="comment_workers">Submissions concurrency</label>
-            <input
-              id="comment_workers"
-              className={styles.input}
-              type="number"
-              min={1}
-              max={20}
-              placeholder="Defaults to 5"
-              value={commentWorkers}
-              onChange={e => setCommentWorkers(e.target.value)}
-              disabled={disabled}
-            />
-            <p className={styles.hint}>
-              Kept tighter than the general concurrency — submissions+comments is the heaviest, most rate-limit-prone endpoint.
-            </p>
           </div>
         </>
       )}

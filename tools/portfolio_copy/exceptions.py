@@ -33,8 +33,12 @@ class CourseCopyError(ElearningError):
     """
 
 
-class MissingEnvironmentURLError(ElearningError):
-    """Raised when a requested Canvas environment (beta, test) is targeted but not configured."""
+class TargetAccountNotFoundError(ElearningError):
+    """
+    Raised at the start of a run when the target sub-account doesn't exist
+    on the Canvas being used (e.g. made in live after beta/test were last
+    refreshed). The message is written for the person running the tool.
+    """
 
 
 class UnknownProfileError(ElearningError):

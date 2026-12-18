@@ -19,18 +19,21 @@ function Cell({ mono, value }) {
  * filter, a status filter, 100-row paging and the xlsx download link.
  * The Email column only appears for search-mode (Tenure & Promotion) runs.
  */
-export default function ResultsTable({ rows, isSearchMode, downloadUrl, onReset }) {
+export default function ResultsTable({ rows, isSearchMode, overwrite, downloadUrl, onReset }) {
   const [filter, setFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [page, setPage] = useState(0)
 
+  // Overwrite runs add a "Replaces" column: the old course IDs deleted
+  // (or, in a dry run, that would be deleted) for each copy.
   const columns = useMemo(() => [
     ...(isSearchMode ? [{ key: 'email', label: 'Email', width: 200 }] : []),
     { key: 'source_code', label: 'Source Code', width: 140, mono: true },
     { key: 'dest_id', label: 'Dest ID', width: 90, mono: true },
+    ...(overwrite ? [{ key: 'replaces', label: 'Replaces', width: 120, mono: true }] : []),
     { key: 'status', label: 'Status', width: 100 },
     { key: 'error', label: 'Detail', width: 260 },
-  ], [isSearchMode])
+  ], [isSearchMode, overwrite])
 
   const filtered = useMemo(() => {
     const q = filter.toLowerCase()
@@ -98,7 +101,9 @@ export default function ResultsTable({ rows, isSearchMode, downloadUrl, onReset 
                   <td key={col.key} className={styles.td}>
                     {col.key === 'status'
                       ? <StatusBadge success={row.success} />
-                      : <Cell mono={col.mono} value={row[col.key]} />}
+                      : col.key === 'replaces'
+                        ? <Cell mono value={(row.deleted_ids || []).join(', ')} />
+                        : <Cell mono={col.mono} value={row[col.key]} />}
                   </td>
                 ))}
               </tr>

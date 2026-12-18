@@ -25,6 +25,10 @@ export default function PublishPage() {
           scoped to online or on-ground sections. Dry run previews are downloadable
           exactly like a real run's results.
         </p>
+        <p className={styles.pageNote} role="note">
+          <strong>Note:</strong> published courses that already have student submissions
+          cannot be unpublished. Canvas refuses, and the run lists them as failed.
+        </p>
       </header>
 
       <div className={styles.layout}>

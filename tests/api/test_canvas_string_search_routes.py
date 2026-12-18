@@ -143,16 +143,6 @@ class TestPostValidation:
         )
         assert response.status_code == 422
 
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency above 20 is rejected."""
-        response = client.post(URL, json={**VALID_BODY, "concurrency": 999})
-        assert response.status_code == 422
-
-    def test_concurrency_zero_returns_422(self, client, stub_work):
-        """Concurrency below 1 is rejected."""
-        response = client.post(URL, json={**VALID_BODY, "concurrency": 0})
-        assert response.status_code == 422
-
     def test_non_numeric_account_id_returns_422(self, client, stub_work):
         """A non-numeric account_id is rejected."""
         response = client.post(URL, json={**VALID_BODY, "account_id": "abc"})
@@ -166,12 +156,12 @@ class TestPostValidation:
         assert response.status_code == 202
 
     def test_defaults_are_filled_in_for_the_job(self, client, stub_work, captured, registry):
-        """Omitted fields reach the job with their defaults (string mode, concurrency 20, no account)."""
+        """Omitted fields reach the job with their defaults (string mode, no account)."""
         job_id = _start(client, {"course_sis_ids": ["A"], "search_string": "x"})
         wait_for_job(registry, job_id)
         assert captured[0] == {
             "account_id": None, "course_sis_ids": ["A"], "search_type": "string",
-            "search_string": "x", "concurrency": 20,
+            "search_string": "x",
         }
 
 

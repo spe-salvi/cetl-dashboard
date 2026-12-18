@@ -40,12 +40,12 @@ describe('GkActivityForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('submits the selected term id with default concurrency', async () => {
+  it('submits the selected term id, leaving concurrency to the server', async () => {
     const { onSubmit } = await renderForm()
     await screen.findByRole('option', { name: 'Spring 2027' })
     fireEvent.change(screen.getByLabelText('Term'), { target: { value: '102' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build report' }))
-    expect(onSubmit).toHaveBeenCalledWith({ concurrency: 20, term_id: 102 }, expect.any(Function))
+    expect(onSubmit).toHaveBeenCalledWith({ term_id: 102 }, expect.any(Function))
   })
 
   it('submits a typed term name and a custom marker', async () => {
@@ -56,7 +56,7 @@ describe('GkActivityForm', () => {
     fireEvent.change(screen.getByLabelText('GK course marker'), { target: { value: ' -GKC ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build report' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { concurrency: 20, term_name: 'Spring 2027', search_term: '-GKC' },
+      { term_name: 'Spring 2027', search_term: '-GKC' },
       expect.any(Function),
     )
   })
@@ -69,16 +69,11 @@ describe('GkActivityForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('rejects out-of-range concurrency', async () => {
-    const { onSubmit } = await renderForm()
-    await screen.findByRole('option', { name: 'Spring 2027' })
-    fireEvent.change(screen.getByLabelText('Term'), { target: { value: '102' } })
+  it('has no concurrency input, even under advanced options', async () => {
+    await renderForm()
     fireEvent.click(screen.getByRole('button', { name: 'Show advanced options' }))
-    fireEvent.change(screen.getByLabelText('Concurrency'), { target: { value: '51' } })
-    // Submit the form directly: a click would be stopped by the browser's own max=50 check first.
-    fireEvent.submit(screen.getByRole('button', { name: 'Build report' }).closest('form'))
-    expect(screen.getByText('Concurrency must be between 1 and 50.')).toBeInTheDocument()
-    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('GK course marker')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
   })
 
   it('falls back to typing a term ID when the term list cannot load', async () => {

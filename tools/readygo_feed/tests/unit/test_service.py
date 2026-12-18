@@ -12,7 +12,9 @@ from tools.readygo_feed.service import (
     Segment,
     build_segments,
     filter_by_code,
+    segment_changes,
     segment_rows,
+    semester_type_for_term,
     split_by_level,
     split_by_people,
 )
@@ -292,3 +294,64 @@ def test_segment_rows_preserve_course_order():
     """Rows come out in the same order as the segment's courses."""
     seg = Segment("s", [_course("B-501", "SIS-B"), _course("A-501", "SIS-A")])
     assert [r["sisCourseIds"] for r in segment_rows(seg)] == ["SIS-B", "SIS-A"]
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("Summer 2027", "summer"),
+    ("2027 SUMMER Session", "summer"),
+    ("Fall 2026", "fa-sp"),
+    ("Spring 2027", "fa-sp"),
+    ("Default Term", "fa-sp"),
+    ("", "fa-sp"),
+    (None, "fa-sp"),
+])
+def test_semester_type_for_term(name, expected):
+    """Only a term whose name says summer gets the summer profile."""
+    assert semester_type_for_term(name) == expected
+
+
+def _saved(course_id, code, sis=None):
+    """One course as history.py saves it."""
+    return {"course_id": course_id, "course_code": code, "sis_course_id": sis or code}
+
+
+def _canvas_course(course_id, code, sis=None):
+    """A Course with a given Canvas id; SIS id defaults to the code."""
+    return Course(course_id=course_id, course_code=code, sis_course_id=sis or code)
+
+
+def test_segment_changes_identical_lists_have_no_rows():
+    """The same courses in both runs means no changes."""
+    assert segment_changes([_saved(1, "A-501-OL-1")], [_canvas_course(1, "A-501-OL-1")]) == []
+
+
+def test_segment_changes_added_first_then_removed_sorted_by_code():
+    """Added rows come before removed rows, each group in course-code order."""
+    rows = segment_changes(
+        [_saved(1, "B-501-OL-1"), _saved(2, "A-501-OL-1"), _saved(3, "C-501-OL-1")],
+        [_canvas_course(3, "C-501-OL-1"), _canvas_course(5, "Z-501-OL-1"), _canvas_course(4, "D-501-OL-1")],
+    )
+    assert [(r["change"], r["courseCode"]) for r in rows] == [
+        ("added", "D-501-OL-1"), ("added", "Z-501-OL-1"),
+        ("removed", "A-501-OL-1"), ("removed", "B-501-OL-1"),
+    ]
+    assert rows[0] == {"change": "added", "sisCourseIds": "D-501-OL-1", "courseCode": "D-501-OL-1", "canvasCourseId": 4}
+
+
+def test_segment_changes_sis_id_change_shows_as_removed_and_added():
+    """The feed is keyed on SIS ids, so a changed SIS id is both a removal and an addition."""
+    rows = segment_changes([_saved(1, "A-501-OL-1", sis="OLD")], [_canvas_course(1, "A-501-OL-1", sis="NEW")])
+    assert [(r["change"], r["sisCourseIds"]) for r in rows] == [("added", "NEW"), ("removed", "OLD")]
+
+
+def test_segment_changes_new_segment_lists_every_course_as_added():
+    """A segment the previous run didn't have counts every course as added."""
+    rows = segment_changes([], [_canvas_course(1, "A-501-OL-1")])
+    assert [r["change"] for r in rows] == ["added"]
+
+
+def test_segment_changes_missing_sis_ids_match_each_other():
+    """A course with no SIS id in both runs is unchanged, not removed and re-added."""
+    previous = [{"course_id": 1, "course_code": "A-501-OL-1", "sis_course_id": ""}]
+    current = [Course(course_id=1, course_code="A-501-OL-1", sis_course_id=None)]
+    assert segment_changes(previous, current) == []

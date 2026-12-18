@@ -5,7 +5,7 @@ import { stubFetchWithTerms, pickTerm, jsonResponse } from '../../test/terms.js'
 /** Renders the form with a mocked /config answer and the test term list, and waits for /config. */
 async function renderForm(
   props = {},
-  configResponse = jsonResponse({ default_terms: [117, 118, 119], beta_configured: true }),
+  configResponse = jsonResponse({ default_terms: [117, 118, 119] }),
   terms = undefined,
 ) {
   const fetchMock = stubFetchWithTerms({ terms, other: () => Promise.resolve(configResponse) })
@@ -26,13 +26,13 @@ afterEach(() => {
 })
 
 describe('TiiClarityForm', () => {
-  /** All four fields and the submit button render. */
+  /** The two scan fields (no concurrency or Canvas instance) and the submit button render. */
   it('renders the scan fields', async () => {
     await renderForm()
     expect(screen.getByLabelText('Account ID')).toBeInTheDocument()
-    expect(screen.getByLabelText('Canvas instance')).toBeInTheDocument()
     expect(screen.getByLabelText('Terms to scan')).toBeInTheDocument()
-    expect(screen.getByLabelText('Concurrency')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Canvas instance')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Scan for Clarity assignments' })).toBeEnabled()
   })
 
@@ -42,23 +42,22 @@ describe('TiiClarityForm', () => {
     expect(await screen.findByText(/scan all 3 configured terms/)).toBeInTheDocument()
   })
 
-  /** An empty form sends just env=live so the server defaults apply. */
-  it('submits only env by default', async () => {
+  /** An empty form sends an empty body so the server defaults apply. */
+  it('submits an empty body by default', async () => {
     const { onSubmit } = await renderForm()
     submit()
-    expect(onSubmit).toHaveBeenCalledWith({ env: 'live' }, expect.any(Function))
+    expect(onSubmit).toHaveBeenCalledWith({}, expect.any(Function))
   })
 
   /** Filled-in fields become numbers; picked terms are sent as numeric IDs. */
-  it('includes account, terms and concurrency when filled in', async () => {
+  it('includes account and terms when filled in', async () => {
     const { onSubmit } = await renderForm()
     await pickTerm('Spring 2026', 'Terms to scan')
     await pickTerm('Fall 2026', 'Terms to scan')
     fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: ' 3 ' } })
-    fireEvent.change(screen.getByLabelText('Concurrency'), { target: { value: '8' } })
     submit()
     expect(onSubmit).toHaveBeenCalledWith(
-      { env: 'live', account_id: 3, concurrency: 8, terms: [117, 120] },
+      { account_id: 3, terms: [117, 120] },
       expect.any(Function),
     )
   })
@@ -82,36 +81,11 @@ describe('TiiClarityForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  /** Concurrency outside 1-50 is caught by the form's own check, not just the browser's min/max. */
-  it('rejects out-of-range concurrency', async () => {
-    const { onSubmit } = await renderForm()
-    fireEvent.change(screen.getByLabelText('Concurrency'), { target: { value: '99' } })
-    // Submit the form directly: a button click is already blocked by the input's native max=50.
-    fireEvent.submit(screen.getByRole('button', { name: 'Scan for Clarity assignments' }).closest('form'))
-    expect(screen.getByText(/Concurrency must be a whole number between 1 and 50/)).toBeInTheDocument()
-    expect(onSubmit).not.toHaveBeenCalled()
-  })
-
-  /** Beta is disabled and labelled when the server has no beta credentials. */
-  it('disables beta when it is not configured', async () => {
-    await renderForm({}, jsonResponse({ default_terms: [], beta_configured: false }))
-    const beta = await screen.findByRole('option', { name: 'Beta (not configured)' })
-    expect(beta).toBeDisabled()
-  })
-
-  /** Choosing beta sends env=beta. */
-  it('submits env=beta when chosen', async () => {
-    const { onSubmit } = await renderForm()
-    fireEvent.change(screen.getByLabelText('Canvas instance'), { target: { value: 'beta' } })
-    submit()
-    expect(onSubmit).toHaveBeenCalledWith({ env: 'beta' }, expect.any(Function))
-  })
-
   /** A failed /config request leaves the form usable. */
   it('still works when /config fails', async () => {
     const { onSubmit } = await renderForm({}, jsonResponse({ detail: 'boom' }, { ok: false, status: 500 }))
     submit()
-    expect(onSubmit).toHaveBeenCalledWith({ env: 'live' }, expect.any(Function))
+    expect(onSubmit).toHaveBeenCalledWith({}, expect.any(Function))
   })
 
   /** While running, inputs are disabled and an Abort button calls onAbort. */

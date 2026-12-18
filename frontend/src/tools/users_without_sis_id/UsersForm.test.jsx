@@ -11,20 +11,20 @@ function setup(props = {}) {
 }
 
 describe('UsersForm', () => {
-  /** The form shows its inputs with verification on and concurrency 20 by default. */
+  /** The form shows its inputs with verification on by default and no concurrency input. */
   it('renders the inputs with their defaults', () => {
     setup()
     expect(screen.getByLabelText('Account ID')).toHaveValue('')
     expect(screen.getByRole('checkbox', { name: /Verify against Logins API/ })).toBeChecked()
-    expect(screen.getByLabelText('Concurrency')).toHaveValue(20)
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Run report' })).toBeEnabled()
   })
 
-  /** Submitting with defaults sends verify_logins and concurrency but no account_id. */
+  /** Submitting with defaults sends only verify_logins: no account_id, concurrency left to the server. */
   it('submits the default payload without an account id', async () => {
     const { onSubmit } = setup()
     await userEvent.click(screen.getByRole('button', { name: 'Run report' }))
-    expect(onSubmit).toHaveBeenCalledWith({ verify_logins: true, concurrency: 20 }, expect.any(Function))
+    expect(onSubmit).toHaveBeenCalledWith({ verify_logins: true }, expect.any(Function))
   })
 
   /** A typed account id is sent as a number. */
@@ -32,7 +32,7 @@ describe('UsersForm', () => {
     const { onSubmit } = setup()
     await userEvent.type(screen.getByLabelText('Account ID'), ' 42 ')
     await userEvent.click(screen.getByRole('button', { name: 'Run report' }))
-    expect(onSubmit.mock.calls[0][0]).toEqual({ verify_logins: true, concurrency: 20, account_id: 42 })
+    expect(onSubmit.mock.calls[0][0]).toEqual({ verify_logins: true, account_id: 42 })
   })
 
   /** A non-numeric account id is rejected locally instead of silently scanning the default account. */
@@ -44,20 +44,10 @@ describe('UsersForm', () => {
     expect(screen.getByText('Account ID must be a positive whole number.')).toBeInTheDocument()
   })
 
-  /** A blank concurrency (which native min/max checks let through) is rejected by the form's own check. */
-  it('rejects a blank concurrency', async () => {
-    const { onSubmit } = setup()
-    await userEvent.clear(screen.getByLabelText('Concurrency'))
-    await userEvent.click(screen.getByRole('button', { name: 'Run report' }))
-    expect(onSubmit).not.toHaveBeenCalled()
-    expect(screen.getByText('Concurrency must be between 1 and 50.')).toBeInTheDocument()
-  })
-
-  /** Unticking verification hides concurrency and sends verify_logins false. */
-  it('hides concurrency when verification is off', async () => {
+  /** Unticking verification sends verify_logins false. */
+  it('sends verify_logins false when verification is off', async () => {
     const { onSubmit } = setup()
     await userEvent.click(screen.getByRole('checkbox', { name: /Verify against Logins API/ }))
-    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Run report' }))
     expect(onSubmit.mock.calls[0][0].verify_logins).toBe(false)
   })

@@ -27,7 +27,7 @@ def _clean_course_handler(request):
     url = str(request.url)
     if "/courses" in url and all(s not in url for s in ("tabs", "quizzes", "pages", "files", "modules")):
         return httpx.Response(200, json=[
-            {"id": 1, "sis_course_id": "S1", "name": "Course A", "enrollment_term_id": 100},
+            {"id": 1, "sis_course_id": "202610-BIO-101-OL-A", "name": "Course A", "enrollment_term_id": 100},
         ])
     if "/tabs" in url:
         return httpx.Response(200, json=[])
@@ -139,7 +139,7 @@ class TestPopulatedRun:
                 s not in url for s in ("tabs", "quizzes", "pages", "files", "modules")
             ):
                 return httpx.Response(200, json=[
-                    {"id": 1, "sis_course_id": "S1", "name": "Course A", "enrollment_term_id": 100},
+                    {"id": 1, "sis_course_id": "202610-BIO-101-OL-A", "name": "Course A", "enrollment_term_id": 100},
                 ])
             return httpx.Response(500, text="boom")
 
@@ -148,7 +148,7 @@ class TestPopulatedRun:
         job = registry.submit(
             tool="respondus_settings",
             work=lambda j: run_respondus_audit(
-                j, {"term_ids": [100], "concurrency": 1}, canvas=canvas,
+                j, {"term_ids": [100]}, canvas=canvas,
             ),
         )
         await job._task
@@ -192,8 +192,8 @@ def _two_course_handler(*, forbidden_course: int | None = None):
         url = str(request.url)
         if "/accounts/" in url:
             return httpx.Response(200, json=[
-                {"id": 1, "sis_course_id": "Z1", "name": "Zoology"},
-                {"id": 2, "sis_course_id": "A2", "name": "Algebra"},
+                {"id": 1, "sis_course_id": "Z1-OL-A", "name": "Zoology"},
+                {"id": 2, "sis_course_id": "A2-OL-A", "name": "Algebra"},
             ])
         if forbidden_course is not None and f"/courses/{forbidden_course}/" in url:
             return httpx.Response(403, json={"errors": [{"message": "unauthorized"}]})
@@ -218,8 +218,8 @@ class TestPartialFailure:
         job, _ = await _run(_two_course_handler(forbidden_course=1))
 
         assert job.result["stats"]["api_errors"] == 1
-        assert [r["sis_course_id"] for r in job.result["summary"]] == ["A2"]
-        failed = [r for r in job.result["errors"] if r["sis_course_id"] == "Z1"]
+        assert [r["sis_course_id"] for r in job.result["summary"]] == ["A2-OL-A"]
+        failed = [r for r in job.result["errors"] if r["sis_course_id"] == "Z1-OL-A"]
         assert failed[0]["errors"][0].startswith("Audit failed")
 
     async def test_failed_course_emits_warning_event(self):
@@ -227,7 +227,7 @@ class TestPartialFailure:
         _, events = await _run(_two_course_handler(forbidden_course=1))
         warnings = [e.data["message"] for e in events if e.type == "warning"]
         assert len(warnings) == 1
-        assert "Z1" in warnings[0]
+        assert "Z1-OL-A" in warnings[0]
 
     async def test_failed_courses_not_counted_as_courses_with_errors(self):
         """courses_with_errors counts rule violations only, not API failures."""
@@ -238,7 +238,7 @@ class TestPartialFailure:
     async def test_failed_course_items_are_not_reported(self):
         """A course whose audit failed contributes no Items rows (its state is unknown)."""
         job, _ = await _run(_two_course_handler(forbidden_course=1))
-        assert {r["sis_course_id"] for r in job.result["items"]} == {"A2"}
+        assert {r["sis_course_id"] for r in job.result["items"]} == {"A2-OL-A"}
 
 
 class TestResultShape:
@@ -254,7 +254,7 @@ class TestResultShape:
             """Fake Canvas for this test: answers each request by URL."""
             url = str(request.url)
             if "/accounts/" in url:
-                return httpx.Response(200, json=[{"id": 1, "sis_course_id": "S1", "name": "A"}])
+                return httpx.Response(200, json=[{"id": 1, "sis_course_id": "202610-BIO-101-OL-A", "name": "A"}])
             if "/tabs" in url:
                 return httpx.Response(200, json=[{"label": "LockDown Browser"}])
             return httpx.Response(200, json=[])
@@ -272,8 +272,9 @@ class TestResultShape:
 
 
 class TestCancellation:
-    async def test_cancel_stops_in_flight_course_audits(self):
+    async def test_cancel_stops_in_flight_course_audits(self, monkeypatch):
         """Cancelling the job also cancels course audits that are still waiting on Canvas."""
+        monkeypatch.setattr("tools.respondus_settings.orchestration.DEFAULT_CONCURRENCY", 2)
         started, cancelled = [], []
         never = asyncio.Event()
 
@@ -282,7 +283,7 @@ class TestCancellation:
             url = str(request.url)
             if "/accounts/" in url:
                 return httpx.Response(200, json=[
-                    {"id": i, "sis_course_id": f"S{i}", "name": f"C{i}"} for i in range(1, 4)
+                    {"id": i, "sis_course_id": f"S{i}-OL-A", "name": f"C{i}"} for i in range(1, 4)
                 ])
             started.append(url)
             try:
@@ -295,7 +296,7 @@ class TestCancellation:
         canvas = _canvas_with_handler(handler)
         job = JobRegistry().submit(
             tool="respondus_settings",
-            work=lambda j: run_respondus_audit(j, {"term_ids": [100], "concurrency": 2}, canvas=canvas),
+            work=lambda j: run_respondus_audit(j, {"term_ids": [100]}, canvas=canvas),
         )
         for _ in range(50):
             if len(started) == 2:
@@ -311,3 +312,27 @@ class TestCancellation:
 
         assert job.status.value == "cancelled"
         assert sorted(cancelled) == sorted(started)
+
+
+class TestDelivery:
+    @staticmethod
+    def _handler(request):
+        """Fake Canvas: one online and one on-ground course, neither with any Respondus setup."""
+        if "/accounts/" in str(request.url):
+            return httpx.Response(200, json=[
+                {"id": 1, "sis_course_id": "202610-PHL-212-OL-C", "name": "Ethics OL"},
+                {"id": 2, "sis_course_id": "202610-PHL-212-D", "name": "Ethics"},
+            ])
+        return httpx.Response(200, json=[])
+
+    @pytest.mark.parametrize("request_data, expected", [
+        ({"term_ids": [100]}, ["202610-PHL-212-OL-C"]),  # online is the default
+        ({"term_ids": [100], "delivery": "online"}, ["202610-PHL-212-OL-C"]),
+        ({"term_ids": [100], "delivery": "on_ground"}, ["202610-PHL-212-D"]),
+        ({"term_ids": [100], "delivery": "all"}, ["202610-PHL-212-D", "202610-PHL-212-OL-C"]),
+    ])
+    async def test_delivery_picks_which_courses_are_audited(self, request_data, expected):
+        """The request's delivery mode decides which sections end up in the report."""
+        job, _ = await _run(self._handler, request_data)
+        assert sorted(r["sis_course_id"] for r in job.result["summary"]) == expected
+        assert job.result["stats"]["total_courses"] == len(expected)

@@ -50,6 +50,7 @@ export function useRespondusAudit() {
   const [progress, setProgress] = useState({ completed: 0, total: 0, pct: 0, desc: '' })
   const [stats, setStats] = useState(null)
   const [rows, setRows] = useState([])
+  const [instance, setInstance] = useState(null)
   const [error, setError] = useState(null)
   const esRef = useRef(null)
 
@@ -61,6 +62,7 @@ export function useRespondusAudit() {
     setProgress({ completed: 0, total: 0, pct: 0, desc: '' })
     setStats(null)
     setRows([])
+    setInstance(null)
     setError(null)
   }, [])
 
@@ -119,6 +121,7 @@ export function useRespondusAudit() {
           // JobRegistry emits emit("result", result=...), so the payload is data.result.
           const value = data.result || {}
           setStats(value.stats || null)
+          setInstance(value.instance || null)
           setProgress(p => ({ ...p, pct: 100, desc: 'Complete' }))
           fetch(`${API_BASE}/${job_id}/rows`)
             .then(r => {
@@ -174,7 +177,7 @@ export function useRespondusAudit() {
   const downloadUrl = jobId ? `${API_BASE}/${jobId}/download` : null
 
   return {
-    state, jobId, progress, stats, rows, error,
+    state, jobId, progress, stats, rows, instance, error,
     startAudit, abortAudit, reset, downloadUrl,
   }
 }

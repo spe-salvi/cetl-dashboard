@@ -21,7 +21,9 @@ export default function ReadyGoPage() {
         <p className={styles.pageDesc}>
           Build ReadyGo course-feed segments for a term's online (-OL-) courses,
           split by grad/undergrad and session length. Each segment downloads as
-          its own CSV, matching ReadyGo's expected upload format.
+          its own CSV, matching ReadyGo's expected upload format. Rerunning a
+          term also gives a changes file per segment: the courses added and
+          removed since that term's previous run.
         </p>
       </header>
 
@@ -57,6 +59,8 @@ export default function ReadyGoPage() {
             <SegmentList
               segments={run.segments}
               segmentDownloadUrl={run.segmentDownloadUrl}
+              segmentChangesUrl={run.segmentChangesUrl}
+              comparedWith={run.stats?.compared_with ?? null}
               onReset={run.reset}
             />
           ) : (

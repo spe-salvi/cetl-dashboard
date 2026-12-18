@@ -1,5 +1,5 @@
 import { renderHook, act, waitFor } from '@testing-library/react'
-import { usePortfolioCopy, useProfilesAndConfig, JOB_STATE, formatDetail } from './usePortfolioCopy.js'
+import { usePortfolioCopy, useProfiles, JOB_STATE, formatDetail } from './usePortfolioCopy.js'
 
 /** Stand-in for the browser's EventSource so tests can push server events by hand. */
 class FakeEventSource {
@@ -21,9 +21,9 @@ function jsonResponse(body, { ok = true, status = 200 } = {}) {
   return { ok, status, json: async () => body }
 }
 
-const PAYLOAD = { profile: 'faculty_awards', dry_run: true, env: 'live', emails: null, dest_account_id: 362 }
+const PAYLOAD = { profile: 'faculty_awards', dry_run: true, emails: null, dest_account_id: 362 }
 const SUMMARY = {
-  dry_run: true, env: 'live', profile: 'faculty_awards', portfolios_scanned: 2,
+  dry_run: true, profile: 'faculty_awards', portfolios_scanned: 2,
   portfolios_not_found: 0, copies_succeeded: 2, copies_failed: 0, sub_accounts_failed: [],
 }
 const ROWS = [{ source_id: 101, source_code: 'P-A', dest_id: null, success: true, error: null }]
@@ -103,12 +103,12 @@ describe('usePortfolioCopy', () => {
 
   it('routes a 422 string detail to the form error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(
-      { detail: 'CANVAS_BASE_URL_BETA is not configured' }, { ok: false, status: 422 },
+      { detail: "The 'tenure_promotion' profile requires at least one email address." }, { ok: false, status: 422 },
     )))
     const setFormError = vi.fn()
     const { result } = renderHook(() => usePortfolioCopy())
     await act(() => result.current.startRun(PAYLOAD, setFormError))
-    expect(setFormError).toHaveBeenCalledWith('CANVAS_BASE_URL_BETA is not configured')
+    expect(setFormError).toHaveBeenCalledWith("The 'tenure_promotion' profile requires at least one email address.")
   })
 
   it('enters the error state on a non-422 failure, with a fallback when the body is not JSON', async () => {
@@ -172,25 +172,23 @@ describe('usePortfolioCopy', () => {
   })
 })
 
-describe('useProfilesAndConfig', () => {
-  it('loads profiles and configured environments', async () => {
+describe('useProfiles', () => {
+  it('loads the profile list from the profiles endpoint', async () => {
     const profiles = [{ key: 'faculty_awards', label: 'Faculty Awards' }]
-    vi.stubGlobal('fetch', vi.fn(url => Promise.resolve(url.endsWith('/profiles')
-      ? jsonResponse(profiles)
-      : jsonResponse({ beta_configured: true, test_configured: false }))))
-    const { result } = renderHook(() => useProfilesAndConfig())
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(profiles)))
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useProfiles())
     await waitFor(() => expect(result.current.profiles).toEqual(profiles))
-    expect(result.current.betaConfigured).toBe(true)
-    expect(result.current.testConfigured).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/api/portfolio_copy/profiles')
   })
 
   it('keeps an empty profile list when the profiles request fails', async () => {
     const fetchMock = vi.fn(() => Promise.resolve(jsonResponse({ detail: 'boom' }, { ok: false, status: 500 })))
     vi.stubGlobal('fetch', fetchMock)
-    const { result } = renderHook(() => useProfilesAndConfig())
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const { result } = renderHook(() => useProfiles())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     await act(async () => {})
     expect(result.current.profiles).toEqual([])
-    expect(result.current.betaConfigured).toBe(false)
   })
 })

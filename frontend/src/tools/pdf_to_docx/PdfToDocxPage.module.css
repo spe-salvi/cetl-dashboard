@@ -12,6 +12,7 @@
   font-size: 2rem;
   color: var(--navy);
   margin-bottom: 0.25rem;
+  font-weight: 600;
 }
 
 .pageDesc {

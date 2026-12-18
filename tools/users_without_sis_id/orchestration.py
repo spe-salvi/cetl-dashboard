@@ -15,7 +15,7 @@ from elearning_shared.config import settings
 from elearning_shared.jobs import Job
 from elearning_shared.metrics import RunMetrics
 
-from tools.users_without_sis_id.service import UsersWithoutSisService
+from tools.users_without_sis_id.service import DEFAULT_CONCURRENCY, UsersWithoutSisService
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ async def run_users_without_sis_audit(
 
     account_id = request_data.get("account_id") or settings.canvas_account_id
     verify_logins = request_data.get("verify_logins", True)
-    concurrency = request_data.get("concurrency", 20)
+    concurrency = DEFAULT_CONCURRENCY
 
     svc = UsersWithoutSisService(canvas, account_id=account_id)
 

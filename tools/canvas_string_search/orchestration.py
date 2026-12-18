@@ -59,7 +59,7 @@ async def run_string_search(
     course_sis_ids: list[str] = list(dict.fromkeys(request_data["course_sis_ids"]))
     search_type = SearchType(request_data.get("search_type", SearchType.STRING.value))
     search_string = request_data.get("search_string", "")
-    concurrency = request_data.get("concurrency", DEFAULT_CONCURRENCY)
+    concurrency = DEFAULT_CONCURRENCY
 
     search_terms = (
         tool_settings.library_search_strings if search_type is SearchType.LIBRARY

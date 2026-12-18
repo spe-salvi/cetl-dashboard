@@ -198,8 +198,8 @@ async def run_ol_student_activity(
     term_id = request_data.get("term_id")
     term_name = request_data.get("term_name")
     level_filter = request_data.get("level", "both")
-    concurrency = request_data.get("concurrency", DEFAULT_CONCURRENCY)
-    submission_concurrency = request_data.get("submission_concurrency", DEFAULT_SUBMISSION_CONCURRENCY)
+    concurrency = DEFAULT_CONCURRENCY
+    submission_concurrency = DEFAULT_SUBMISSION_CONCURRENCY
     search_term = request_data.get("search_term") or tool_settings.search_term
     failing_threshold = request_data.get("failing_threshold")
     if failing_threshold is None:

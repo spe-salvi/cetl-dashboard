@@ -29,6 +29,16 @@ describe('ResultsTable', () => {
     expect(screen.getByRole('link', { name: /results xlsx/i })).toHaveAttribute('href', '/api/portfolio_copy/j/download')
   })
 
+  it('shows a Replaces column with the old course IDs only for overwrite runs', () => {
+    const rows = [{ ...ROWS[0], deleted_ids: [501, 502] }]
+    const { unmount } = render(<ResultsTable rows={rows} isSearchMode downloadUrl={null} onReset={vi.fn()} />)
+    expect(screen.queryByRole('columnheader', { name: 'Replaces' })).not.toBeInTheDocument()
+    unmount()
+    render(<ResultsTable rows={rows} isSearchMode overwrite downloadUrl={null} onReset={vi.fn()} />)
+    expect(screen.getByRole('columnheader', { name: 'Replaces' })).toBeInTheDocument()
+    expect(screen.getByText('501, 502')).toBeInTheDocument()
+  })
+
   it('shows the email column only in search mode', () => {
     const { unmount } = render(<ResultsTable rows={ROWS} isSearchMode={false} downloadUrl={null} onReset={vi.fn()} />)
     expect(screen.queryByRole('columnheader', { name: 'Email' })).not.toBeInTheDocument()

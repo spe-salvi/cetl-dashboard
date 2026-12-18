@@ -18,25 +18,12 @@ from api.dependencies import get_canvas, get_job_registry
 from elearning_shared.clients.canvas_client import CanvasClient
 from elearning_shared.jobs import JobRegistry, JobStatus
 
-from tools.ms_lti_report.config import settings as tool_settings
 from tools.ms_lti_report.orchestration import run_ms_lti_report
 from tools.ms_lti_report.schemas import JobCreated, MsLtiRequest, MsLtiRowResponse
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ms_lti_report", tags=["ms_lti_report"])
-
-
-@router.get("/config")
-async def get_config() -> dict:
-    """Non-sensitive config the frontend needs at startup: whether beta is configured."""
-    beta_configured = True
-    try:
-        tool_settings.canvas_base_url_beta
-        tool_settings.canvas_token_beta
-    except Exception:
-        beta_configured = False
-    return {"beta_configured": beta_configured}
 
 
 @router.post("", response_model=JobCreated, status_code=202)

@@ -100,7 +100,7 @@ export default function ProgressView({ progress, stats, error, onReset }) {
           <div>
             <p className={styles.errorTitle}>No Turnitin Clarity assignments found</p>
             <p className={styles.errorMsg}>
-              Check the term list and Canvas instance (live/beta).
+              Check the term list.
             </p>
           </div>
         </div>

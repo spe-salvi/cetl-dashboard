@@ -27,24 +27,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_CONCURRENCY = 20
 
 
-def _resolve_client(env: str, canvas: CanvasClient) -> CanvasClient:
-    """
-    live -> the shared, DI-injected client (CANVAS_BASE_URL/CANVAS_TOKEN).
-    beta -> a fresh client against CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA,
-    sharing the injected client's connection pool and cache rather than
-    opening a second one. Not owned (http_client is borrowed), so nothing
-    needs closing afterward.
-    """
-    if env == "beta":
-        return CanvasClient(
-            base_url=tool_settings.canvas_base_url_beta,
-            token=tool_settings.canvas_token_beta,
-            cache=canvas._cache,
-            http_client=canvas.http_client,
-        )
-    return canvas
-
-
 def _course_label(course: dict) -> str:
     """Name a course for warnings and stats: its SIS ID when it has one, else its Canvas id."""
     return str(course.get("sis_course_id") or course.get("id"))
@@ -68,14 +50,12 @@ async def run_tii_clarity_courses(
     """
     metrics = RunMetrics()
 
-    env = request_data.get("env", "live")
     account_id = request_data.get("account_id") or shared_settings.canvas_account_id
     # dict.fromkeys drops repeated term ids (keeping order) so a course is never scanned twice.
     terms = list(dict.fromkeys(request_data.get("terms") or tool_settings.terms))
-    concurrency = request_data.get("concurrency") or tool_settings.max_workers
+    concurrency = tool_settings.max_workers
 
-    client = _resolve_client(env, canvas)
-    metrics.register_canvas_client(client)
+    metrics.register_canvas_client(canvas)
 
     job.emit("start", message=f"Scanning {len(terms)} term(s) for courses...")
 
@@ -85,7 +65,7 @@ async def run_tii_clarity_courses(
     last_term_error: Exception | None = None
     for term_id in terms:
         try:
-            courses = await client.get_paginated_json(
+            courses = await canvas.get_paginated_json(
                 f"/api/v1/accounts/{account_id}/courses",
                 params={"enrollment_term_id": term_id, "per_page": PER_PAGE},
             )
@@ -126,7 +106,7 @@ async def run_tii_clarity_courses(
         nonlocal completed
         try:
             async with semaphore:
-                rows = await fetch_and_filter(client, course)
+                rows = await fetch_and_filter(canvas, course)
             all_rows.extend(rows)
         except Exception as exc:
             logger.error("Failed scanning course %s: %s", course.get("id"), exc)
@@ -147,7 +127,6 @@ async def run_tii_clarity_courses(
         await asyncio.gather(*[scan_one_course(c) for c in all_courses])
 
     stats = {
-        "env": env,
         "terms": terms,
         "terms_scanned": terms_scanned,
         "terms_failed": terms_failed,

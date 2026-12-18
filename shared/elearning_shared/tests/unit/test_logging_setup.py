@@ -14,7 +14,7 @@ from elearning_shared.logging_setup import setup_logging
 def clean_loggers():
     """Reset root and our named loggers so each test starts fresh."""
     yield
-    for name in ("elearning_shared", "tools", ""):
+    for name in ("elearning_shared", "tools", "api", ""):
         lg = logging.getLogger(name)
         for h in list(lg.handlers):
             if isinstance(h, logging.handlers.TimedRotatingFileHandler):
@@ -63,10 +63,11 @@ class TestSetupBasics:
 
 class TestLoggerLevels:
     def test_our_packages_set_to_requested_level(self, clean_loggers, tmp_path):
-        """The elearning_shared and tools loggers get the requested level."""
+        """The elearning_shared, tools and api loggers get the requested level."""
         setup_logging(level=logging.DEBUG, log_dir=tmp_path)
         assert logging.getLogger("elearning_shared").level == logging.DEBUG
         assert logging.getLogger("tools").level == logging.DEBUG
+        assert logging.getLogger("api").level == logging.DEBUG
 
     def test_root_stays_at_library_floor(self, clean_loggers, tmp_path):
         """The root logger stays at WARNING so libraries stay quiet."""
@@ -100,6 +101,13 @@ class TestPropagationToFile:
         logging.getLogger("tools.canvas_tab_auditor.service").info("tool started")
         self._flush()
         assert "tool started" in log_file.read_text(encoding="utf-8")
+
+    def test_api_module_logger_records_to_file(self, clean_loggers, tmp_path):
+        """A record from the API shell (e.g. the permissions startup line) lands in the log file."""
+        log_file = setup_logging(level=logging.INFO, log_dir=tmp_path)
+        logging.getLogger("api.main").info("Permissions: not enforced, 2 bootstrap admin(s)")
+        self._flush()
+        assert "2 bootstrap admin(s)" in log_file.read_text(encoding="utf-8")
 
     def test_debug_from_our_code_appears_when_verbose(self, clean_loggers, tmp_path):
         """DEBUG records from our code are written when level=DEBUG."""

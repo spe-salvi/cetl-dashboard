@@ -37,7 +37,7 @@ describe('formatDetail', () => {
   /** Strings pass through, pydantic arrays are joined, and missing details become empty text. */
   it('passes strings through and joins pydantic error lists', () => {
     expect(formatDetail('nope')).toBe('nope')
-    expect(formatDetail([{ msg: 'Field required' }, { msg: 'Value error, bad env' }])).toBe('Field required Value error, bad env')
+    expect(formatDetail([{ msg: 'Field required' }, { msg: 'Input should be a valid integer' }])).toBe('Field required Input should be a valid integer')
     expect(formatDetail(undefined)).toBe('')
   })
 })
@@ -51,7 +51,7 @@ describe('useMsLtiReport', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useMsLtiReport())
 
-    const payload = { term_id: 117, env: 'live' }
+    const payload = { term_id: 117 }
     await act(() => result.current.startScan(payload))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/ms_lti_report', expect.objectContaining({
@@ -93,13 +93,13 @@ describe('useMsLtiReport', () => {
   /** A pydantic 422 list goes to the form as plain text and the page stays idle. */
   it('routes a 422 validation list to the form error as text and stays idle', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(
-      { detail: [{ loc: ['body', 'env'], msg: "Value error, env must be 'live' or 'beta'." }] },
+      { detail: [{ loc: ['body', 'term_id'], msg: 'Input should be a valid integer' }] },
       { ok: false, status: 422 },
     )))
     const setFormError = vi.fn()
     const { result } = renderHook(() => useMsLtiReport())
-    await act(() => result.current.startScan({ term_id: 1, env: 'staging' }, setFormError))
-    expect(setFormError).toHaveBeenCalledWith("Value error, env must be 'live' or 'beta'.")
+    await act(() => result.current.startScan({ term_id: 'x' }, setFormError))
+    expect(setFormError).toHaveBeenCalledWith('Input should be a valid integer')
     expect(result.current.state).toBe(JOB_STATE.IDLE)
   })
 

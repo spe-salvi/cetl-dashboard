@@ -20,8 +20,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from typing import Callable
 
 from elearning_shared.clients.canvas_client import CanvasClient
+from elearning_shared.exceptions import CanvasApiError
 
 from tools.portfolio_copy.exceptions import CourseCopyError, PortfolioNotFoundError
 from tools.portfolio_copy.models import Course
@@ -56,6 +59,59 @@ async def get_courses(canvas: CanvasClient, account_id: int) -> list[Course]:
             logger.warning("Skipping malformed course record: %s", exc)
     logger.debug("Found %d courses in account %d", len(courses), account_id)
     return courses
+
+
+async def account_exists(canvas: CanvasClient, account_id: int) -> bool:
+    """
+    True if the account/sub-account exists on this Canvas
+    (``GET /api/v1/accounts/:id``), False on a 404. Any other error
+    (permissions, server errors) is raised as-is.
+    """
+    try:
+        await canvas.request_json("GET", f"/api/v1/accounts/{account_id}")
+    except CanvasApiError as exc:
+        if exc.status_code == 404:
+            return False
+        raise
+    return True
+
+
+async def get_courses_directly_in(canvas: CanvasClient, account_id: int) -> list[Course]:
+    """
+    Return the courses that sit directly in a sub-account. Canvas's account
+    course list also returns courses from the account's child sub-accounts,
+    so rows whose account_id is not `account_id` (or is missing) are dropped.
+    Used by overwrite runs to find the old copies they may delete, so
+    nothing outside the target sub-account is ever a candidate.
+    """
+    rows = await canvas.get_paginated_json(
+        f"/api/v1/accounts/{account_id}/courses",
+        params={"per_page": _PER_PAGE},
+    )
+    courses: list[Course] = []
+    for row in rows:
+        if row.get("account_id") != account_id:
+            continue
+        try:
+            courses.append(_course_from_row(row))
+        except KeyError as exc:
+            logger.warning("Skipping malformed course record: %s", exc)
+    return courses
+
+
+async def delete_course(canvas: CanvasClient, course_id: int) -> None:
+    """
+    WRITES to Canvas: deletes a course (``DELETE /courses/:id?event=delete``).
+    This is Canvas's normal delete: an admin can still restore the course
+    from the account's "Restore deleted courses" page. Raises
+    CourseCopyError if Canvas does not confirm the delete.
+    """
+    logger.debug("Deleting course %d", course_id)
+    result = await canvas.request_json(
+        "DELETE", f"/api/v1/courses/{course_id}", params={"event": "delete"},
+    )
+    if not (result or {}).get("delete"):
+        raise CourseCopyError(f"Canvas did not confirm deleting course {course_id}")
 
 
 async def find_portfolio_by_username(
@@ -116,10 +172,14 @@ async def copy_course(
     source_course_id: int,
     poll_interval: float = 2.0,
     timeout_seconds: float = 900.0,
+    on_wait: Callable[[str | None, float], None] | None = None,
 ) -> None:
     """
     Copy source_course_id's content into dest_course_id via a Canvas
     content migration, and wait for it to actually finish.
+
+    on_wait(state, seconds_waited), if given, is called on each check
+    while the copy is still running, so the caller can show progress.
 
     Content migrations are asynchronous on Canvas's side — the POST
     that starts one returns as soon as it's queued, not once the copy
@@ -150,14 +210,19 @@ async def copy_course(
         )
         return
 
-    await _poll_migration(canvas, progress_url, poll_interval, timeout_seconds)
+    await _poll_migration(canvas, progress_url, poll_interval, timeout_seconds, on_wait)
 
 
 async def _poll_migration(
-    canvas: CanvasClient, progress_url: str, poll_interval: float, timeout_seconds: float
+    canvas: CanvasClient, progress_url: str, poll_interval: float, timeout_seconds: float,
+    on_wait: Callable[[str | None, float], None] | None = None,
 ) -> None:
-    """Poll a Canvas Progress object (from a content migration's progress_url) until it reports completed or failed, or timeout_seconds elapses."""
-    elapsed = 0.0
+    """
+    Poll a Canvas Progress object (from a content migration's progress_url)
+    until it reports completed or failed, or timeout_seconds elapses. The
+    time limit is measured on the clock, so slow Canvas answers count too.
+    """
+    start = time.monotonic()
     while True:
         data = await canvas.get_json(progress_url)
 
@@ -168,10 +233,13 @@ async def _poll_migration(
             raise CourseCopyError(
                 f"Content migration failed: {(data or {}).get('message', 'no message provided')}"
             )
+        elapsed = time.monotonic() - start
         if elapsed >= timeout_seconds:
             raise CourseCopyError(
-                f"Content migration did not complete within "
-                f"{timeout_seconds:.0f}s (last state: {state!r})."
+                f"Canvas had not finished the content copy after {timeout_seconds / 60:.0f} min "
+                f"(still {state!r}); the tool stopped waiting. The copy may still finish on "
+                "Canvas's side later."
             )
+        if on_wait is not None:
+            on_wait(state, elapsed)
         await asyncio.sleep(poll_interval)
-        elapsed += poll_interval

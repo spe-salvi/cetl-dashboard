@@ -49,6 +49,11 @@ from tools.accommodations_audit.repos.base import AccommodationRepo, Accommodati
 logger = logging.getLogger(__name__)
 
 _DEFAULT_CONCURRENCY = 20
+# Quizzes audited at once within one course. Each quiz is a few Canvas
+# calls (and, for New Quizzes, LTI calls that queue on one login), so a
+# handful overlaps the waiting without piling up requests; the web jobs
+# run up to 5 courses at once on top of this.
+QUIZ_CONCURRENCY = 4
 
 @dataclass(frozen=True)
 class AccommodationResult:
@@ -183,8 +188,15 @@ class AccommodationService:
                     participants=participants, submissions=submissions,
                 )
 
+        # Questions are only for the spell-check check. Fetching them for
+        # anything else wastes a call per quiz, and an error on that call
+        # would fail the whole job.
+        needs_items = engine == "new" and (
+            accommodation_types is None
+            or AccommodationType.SPELL_CHECK in accommodation_types
+        )
         items: list[NewQuizItem] = []
-        if engine == "new":
+        if needs_items:
             items = await self.repo.list_items(
                 course_id=course_id, quiz_id=quiz_id, engine=engine,
             )
@@ -219,13 +231,17 @@ class AccommodationService:
 
         1. Session: the Canvas submission's external_tool_url names the
            participant session -- exact, but only once the student has
-           opened the quiz.
+           opened the quiz. It names the latest session, so every one of
+           the participant's sessions (one per attempt) is tried.
         2. Name: the participant's ``full_name`` against the course roster,
            only when exactly one student (not already matched) has it --
            covers students given time or attempts before starting.
 
-        Participants matched neither way are dropped (with one warning per
-        quiz) rather than reported against the wrong person.
+        Participants matched neither way are dropped rather than reported
+        against the wrong person. There is a warning when some
+        participants matched and others didn't, and always when one that
+        is dropped has extra time or attempts, since those would otherwise
+        vanish without a message.
         """
         canvas_by_session = {
             s.participant_session_id: s.user_id
@@ -243,7 +259,12 @@ class AccommodationService:
         pending: list[Participant] = []
         claimed: set[int] = set()
         for p in participants:
-            uid = canvas_by_session.get(p.participant_session_id) if _has_value(p.participant_session_id) else None
+            by_session = {
+                canvas_by_session[sid]
+                for sid, _ in p.session_keys
+                if _has_value(sid) and sid in canvas_by_session
+            }
+            uid = next(iter(by_session)) if len(by_session) == 1 else None
             if uid is not None:
                 resolved.append(dataclasses.replace(p, user_id=uid))
                 claimed.add(uid)
@@ -251,6 +272,7 @@ class AccommodationService:
                 pending.append(p)
 
         unmatched = 0
+        lost = 0  # unmatched participants that carry extra time or attempts
         for p in pending:
             candidates = ids_by_name.get(_name_key(p.full_name or ""), set()) - claimed
             if len(candidates) == 1:
@@ -259,21 +281,28 @@ class AccommodationService:
                 claimed.add(uid)
             else:
                 unmatched += 1
+                if _has_accommodation_data(p):
+                    lost += 1
 
         if unmatched:
             warnings = getattr(self.repo, "lti_warnings", None)
             msg = (
                 f"New quiz {quiz_id} (course {course_id}): {unmatched} of "
                 f"{len(participants)} New Quiz participant(s) couldn't be matched to a "
-                "Canvas student (no quiz session yet and no unique name match), so their "
-                "extra time / attempts are not shown."
+                "Canvas student (no quiz session yet and no unique name match)"
             )
+            if lost:
+                msg += f", {lost} of them with extra time or attempts that are not shown."
+            else:
+                msg += ", so their extra time / attempts are not shown."
+            if not roster:
+                msg += " The course roster came back empty."
             logger.info(msg)
-            if warnings is not None and unmatched < len(participants) and msg not in warnings:
-                # When nobody matches at all, the participants are almost
-                # always students not on this quiz's roster (e.g. a copy
-                # assigned to one student lists the whole course): not worth
-                # a warning. Partial misses are.
+            # When nobody matches and nobody unmatched has anything set, the
+            # participants are usually students not on this quiz (a copy
+            # assigned to one student lists the whole course): no warning.
+            # A partial miss, or any dropped extra time / attempts, is worth one.
+            if warnings is not None and (lost or unmatched < len(participants)) and msg not in warnings:
                 warnings.append(msg)
         return resolved
 
@@ -360,14 +389,16 @@ class AccommodationService:
         on_quiz: Callable[[int, int, Quiz | None], None] | None = None,
     ) -> list[AuditRow]:
         """
-        Audit all quizzes in a course sequentially.
+        Audit all quizzes in a course, ``QUIZ_CONCURRENCY`` at a time.
 
         Fetches the Course object once and passes it down to each quiz
         audit so course metadata populates every row without re-fetching.
+        Rows come back in quiz-list order, however the quizzes finish. The
+        first quiz to fail cancels the others and its error is raised as is.
 
         ``on_quiz(done, total, quiz)``, if given, is called once the quiz
-        list is known (``done=0``, ``quiz=None``) and again after each quiz,
-        so callers can show progress inside a course.
+        list is known (``done=0``, ``quiz=None``) and again as each quiz
+        finishes, so callers can show progress inside a course.
         """
         quizzes = await self.repo.list_quizzes(course_id=course_id, engine=engine)
         types = list(accommodation_types) if accommodation_types is not None else None
@@ -375,29 +406,43 @@ class AccommodationService:
             on_quiz(0, len(quizzes), None)
 
         course = _course
-        if course is None:
+        # Look the course up by ID alone: the term isn't known here (the
+        # old get_course(term_id=0) fallback turned every course down).
+        by_id = getattr(self.repo, "get_course_by_id", None)
+        if course is None and by_id is not None:
             try:
-                course = await self.repo.get_course(
-                    term_id=0, course_id=course_id, engine=engine,
-                )
+                course = await by_id(course_id)
             except Exception:
                 course = None
         if course is None:
             course = _placeholder_course(course_id)
 
-        rows: list[AuditRow] = []
-        for done, quiz in enumerate(quizzes, start=1):
-            rows.extend(await self.audit_quiz(
-                course_id=course_id,
-                quiz_id=quiz.quiz_id,
-                engine=engine,
-                accommodation_types=types,
-                _course=course,
-                _quiz=quiz,
-            ))
+        results: list[list[AuditRow]] = [[] for _ in quizzes]
+        limit = asyncio.Semaphore(QUIZ_CONCURRENCY)
+        done = 0
+
+        async def one(index: int, quiz: Quiz) -> None:
+            nonlocal done
+            async with limit:
+                results[index] = await self.audit_quiz(
+                    course_id=course_id,
+                    quiz_id=quiz.quiz_id,
+                    engine=engine,
+                    accommodation_types=types,
+                    _course=course,
+                    _quiz=quiz,
+                )
+            done += 1
             if on_quiz is not None:
                 on_quiz(done, len(quizzes), quiz)
-        return rows
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                for index, quiz in enumerate(quizzes):
+                    group.create_task(one(index, quiz))
+        except BaseExceptionGroup as eg:
+            raise eg.exceptions[0]
+        return [row for quiz_rows in results for row in quiz_rows]
 
     # ----------------------------
     # Convenience wrappers
@@ -629,11 +674,11 @@ class AccommodationService:
         they're matched by user_id directly.
         """
         if engine == "new":
-            submission = submissions_by_session.get(
-                (participant.participant_session_id, participant.quiz_session_id)
-            )
-            if submission is not None:
-                return submission
+            # The submission names the participant's latest session, so try them all.
+            for key in participant.session_keys:
+                submission = submissions_by_session.get(key)
+                if submission is not None:
+                    return submission
             return submissions_by_user.get(participant.user_id)
         if engine == "classic":
             return submissions_by_user.get(participant.user_id)
@@ -690,6 +735,15 @@ class AccommodationService:
 # ---------------------------------------------------------------------------
 # Module-level helpers
 # ---------------------------------------------------------------------------
+
+def _has_accommodation_data(p: Participant) -> bool:
+    """True when a New Quiz participant has extra time, a timer multiplier or extra attempts set."""
+    return bool(
+        (p.extra_attempts or 0) > 0
+        or (p.extra_time_enabled and (p.extra_time_in_seconds or 0) > 0)
+        or (p.timer_multiplier_enabled and (p.timer_multiplier_value or 0) > 1)
+    )
+
 
 def _has_value(value) -> bool:
     """A real session ID (the model stores a missing one as None or the string 'None')."""

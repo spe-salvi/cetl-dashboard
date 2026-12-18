@@ -4,8 +4,8 @@ import styles from './DeleteInactiveForm.module.css'
 const API_BASE = '/api/delete_inactive'
 
 /**
- * Run-configuration form: term dropdown (loaded from /terms), concurrency,
- * optional cutoff, and the dry-run checkbox. Unticking dry run reveals a
+ * Run-configuration form: term dropdown (loaded from /terms), optional
+ * cutoff, and the dry-run checkbox. Unticking dry run reveals a
  * warning box and requires typing DELETE before the form will submit.
  */
 export default function DeleteInactiveForm({ onSubmit, onAbort, disabled, running }) {
@@ -13,7 +13,6 @@ export default function DeleteInactiveForm({ onSubmit, onAbort, disabled, runnin
   const [termsError, setTermsError] = useState('')
   const [termKey, setTermKey] = useState('')
   const [dryRun, setDryRun] = useState(true)
-  const [concurrency, setConcurrency] = useState(20)
   const [confirmText, setConfirmText] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [cutoff, setCutoff] = useState('')
@@ -37,17 +36,13 @@ export default function DeleteInactiveForm({ onSubmit, onAbort, disabled, runnin
       setError('Select a term.')
       return
     }
-    if (concurrency < 1 || concurrency > 50) {
-      setError('Concurrency must be between 1 and 50.')
-      return
-    }
     if (!dryRun && confirmText.trim().toUpperCase() !== 'DELETE') {
       setError('Type DELETE in the confirmation box to run a real deletion.')
       return
     }
     setError('')
 
-    const payload = { term_key: termKey, dry_run: dryRun, concurrency: Number(concurrency) }
+    const payload = { term_key: termKey, dry_run: dryRun }
     if (cutoff.trim()) payload.cutoff = cutoff.trim()
 
     onSubmit(payload, setError)
@@ -77,20 +72,6 @@ export default function DeleteInactiveForm({ onSubmit, onAbort, disabled, runnin
         {selectedTerm?.include_orgs && (
           <p className={styles.hint}>This term also sweeps student org courses (sub-account 204).</p>
         )}
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-        <input
-          id="concurrency"
-          className={styles.input}
-          type="number"
-          min={1}
-          max={50}
-          value={concurrency}
-          onChange={e => setConcurrency(e.target.value)}
-          disabled={disabled}
-        />
       </div>
 
       <div className={styles.field}>

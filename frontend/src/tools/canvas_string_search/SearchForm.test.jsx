@@ -17,7 +17,7 @@ describe('SearchForm', () => {
     expect(screen.getByLabelText('Course SIS IDs')).toBeInTheDocument()
     expect(screen.getByLabelText('Search')).toHaveValue('string')
     expect(screen.getByLabelText('Search string')).toBeInTheDocument()
-    expect(screen.getByLabelText('Concurrency')).toHaveValue(20)
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled()
   })
 
@@ -51,7 +51,6 @@ describe('SearchForm', () => {
       course_sis_ids: ['ETH-101', 'PHL-212', 'THE-300'],
       search_type: 'string',
       search_string: 'ohiolink',
-      concurrency: 20,
     })
   })
 
@@ -64,7 +63,7 @@ describe('SearchForm', () => {
     expect(screen.queryByLabelText('Search string')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Search' }))
     expect(onSubmit.mock.calls[0][0]).toEqual({
-      course_sis_ids: ['ETH-101'], search_type: 'library', search_string: '', concurrency: 20, account_id: 7,
+      course_sis_ids: ['ETH-101'], search_type: 'library', search_string: '', account_id: 7,
     })
   })
 

@@ -1,5 +1,7 @@
 """Smoke tests: auditing the New Quizzes sample data at course, term and quiz scope."""
 
+import dataclasses
+
 import pytest
 
 from tools.accommodations_audit.models.canvas import Participant, Submission
@@ -170,6 +172,33 @@ class TestNewQuizParticipants:
         await self._rows(svc)
         assert svc.repo.lti_warnings == []
 
+    async def test_later_session_links_a_student_with_several_attempts(self, svc):
+        """The submission names the latest session; a participant's later sessions are tried too."""
+        svc.state["participants"] = [dataclasses.replace(
+            _participant(6507, 2, name="Jo Smith", session=100),
+            sessions=(("100", "101"), ("200", "201")),
+        )]
+        svc.state["submissions"] = [_new_submission(14091, session=200)]
+        svc.state["roster"] = {14091: ["Jo Smith"], 14092: ["Jo Smith"]}  # the name alone can't decide
+        assert await self._rows(svc) == {14091: (True, {"extra_attempts": 2})}
+        assert svc.repo.lti_warnings == []
+
+    async def test_warns_when_dropped_participants_have_attempts(self, svc):
+        """Nobody matches, but one unmatched participant has attempts: that loss is reported."""
+        svc.state["participants"] = [_participant(1, 2, name="A"), _participant(2, name="B")]
+        svc.state["roster"] = {14091: ["Jo Smith"]}
+        await self._rows(svc)
+        [msg] = svc.repo.lti_warnings
+        assert "2 of 2" in msg and "1 of them with extra time or attempts" in msg
+        assert "roster came back empty" not in msg
+
+    async def test_warning_names_an_empty_roster(self, svc):
+        """With no roster at all, the warning says so: names had nothing to match."""
+        svc.state["participants"] = [_participant(1, name="A", extra_seconds=600)]
+        await self._rows(svc, AccommodationType.EXTRA_TIME)
+        [msg] = svc.repo.lti_warnings
+        assert "roster came back empty" in msg
+
     async def test_larger_of_participant_and_submission_wins(self, svc):
         """If the submission records more extra attempts than the participant, that's used."""
         svc.state["participants"] = [_participant(6507, 1, session=7)]
@@ -233,3 +262,36 @@ async def test_extra_attempt_and_extra_time_produce_independent_rows(new_svc):
     # They come from different sources so counts may differ
     assert len(extra_time_rows) != 0
     assert len(extra_attempt_rows) != 0
+
+
+
+def test_participant_keeps_every_session():
+    """Each attempt has its own session; all of them are kept, the first stays the default."""
+    p = Participant.from_api(12977, 189437, "new", {
+        "id": 1, "user_id": 6507, "extra_attempts": 1,
+        "participant_sessions": [
+            {"id": 100, "quiz_api_quiz_session_id": 101},
+            {"id": 200, "quiz_api_quiz_session_id": 201},
+        ],
+    })
+    assert p.sessions == (("100", "101"), ("200", "201"))
+    assert p.session_key == ("100", "101")
+    assert p.session_keys == p.sessions
+
+
+async def test_questions_fetched_only_for_spell_check(new_svc, monkeypatch):
+    """Extra time / attempts never read a New Quiz's questions; spell check does."""
+    calls = []
+
+    async def list_items(*, course_id, quiz_id, engine):
+        """Record the call."""
+        calls.append(quiz_id)
+        return []
+
+    monkeypatch.setattr(new_svc.repo, "list_items", list_items)
+    for kind in (AccommodationType.EXTRA_ATTEMPT, AccommodationType.EXTRA_TIME):
+        await new_svc.audit_quiz(course_id=12977, quiz_id=189437, engine="new", accommodation_types=[kind])
+    assert calls == []
+    await new_svc.audit_quiz(course_id=12977, quiz_id=189437, engine="new",
+                             accommodation_types=[AccommodationType.SPELL_CHECK])
+    assert calls == [189437]

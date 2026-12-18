@@ -85,6 +85,11 @@ describe('describeGrant', () => {
     expect(text).toMatch(/^no close date \(everyone: due /)
   })
 
+  it("names the student's section when its dates were the comparison", () => {
+    const text = describeGrant({ ...EXTENSION, details: { ...EXTENSION.details, compared_with: 'section' } })
+    expect(text).toMatch(/\(their section: due /)
+  })
+
   it('handles an override with no dates at all', () => {
     expect(describeGrant({ accommodation_type: 'date_extension', details: {} })).toBe('No dates set')
   })

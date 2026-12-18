@@ -1,32 +1,51 @@
 /* ─── Design Tokens ──────────────────────────────────────────────────── */
+/*
+ * Every page is styled from these. The names are historical (--cream is now
+ * a cool off-white, --amber a muted gold); they're kept because all the tool
+ * stylesheets use them. Change a value here to restyle the whole dashboard.
+ */
 :root {
+  /* Brand: deep navy, with gold for accents only */
   --navy:       #0f1f38;
-  --navy-mid:   #1a3356;
-  --navy-light: #1e3d66;
-  --cream:      #f5f1eb;
-  --cream-dark: #ede8e0;
-  --amber:      #c8842a;
-  --amber-light:#e09a40;
-  --white:      #fafaf8;
-  --text:       #0f1f38;
-  --text-muted: #5a6a82;
-  --border:     #c8c0b2;
-  --border-light: #ddd8cf;
-  --success-bg: #e8f5e9;
-  --success-fg: #2e7d32;
-  --warning-bg: #fff8e1;
-  --warning-fg: #f57f17;
-  --error-bg:   #fce4ec;
-  --error-fg:   #b71c1c;
+  --navy-mid:   #1b3254;
+  --navy-light: #2a4a78;
+  --amber:      #b8862b;
+  --amber-light:#d4a246;
+  --accent-tint: #f4efe3;   /* soft gold wash behind highlighted items */
+  --navy-tint:   #eef2f8;   /* soft navy wash: active and hover states */
 
-  --font-display: 'DM Serif Display', Georgia, serif;
-  --font-body:    'DM Sans', system-ui, sans-serif;
-  --font-mono:    'DM Mono', 'Courier New', monospace;
+  /* Surfaces */
+  --cream:      #f6f7f9;    /* page background */
+  --cream-dark: #eef1f5;    /* table headers, inset panels */
+  --white:      #ffffff;    /* cards */
 
-  --radius:  4px;
-  --radius-lg: 8px;
-  --shadow:  0 1px 3px rgba(15,31,56,0.08), 0 4px 16px rgba(15,31,56,0.06);
-  --shadow-lg: 0 4px 24px rgba(15,31,56,0.12), 0 1px 4px rgba(15,31,56,0.08);
+  /* Text */
+  --text:       #101828;
+  --text-muted: #5b6475;
+
+  /* Lines */
+  --border:       #d0d6df;
+  --border-light: #e4e8ee;
+
+  /* Status */
+  --success-bg: #ecfdf3;
+  --success-fg: #067647;
+  --warning-bg: #fffaeb;
+  --warning-fg: #b54708;
+  --warning-strong: #7a2e0e;  /* text on --warning-bg (AA contrast) */
+  --error-bg:   #fef3f2;
+  --error-fg:   #b42318;
+
+  --font-display: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body:    'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:    'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --radius:    7px;
+  --radius-lg: 12px;
+  --shadow:    0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 12px 32px -12px rgba(16, 24, 40, 0.22), 0 2px 6px rgba(16, 24, 40, 0.05);
+
+  --header-height: 60px;
 }
 
 /* ─── Reset ──────────────────────────────────────────────────────────── */
@@ -36,27 +55,48 @@ html { font-size: 16px; }
 
 body {
   font-family: var(--font-body);
+  font-feature-settings: 'cv11', 'ss01';   /* Inter: open digits, simpler a */
   background: var(--cream);
   color: var(--text);
   line-height: 1.6;
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 /* ─── Typography ─────────────────────────────────────────────────────── */
-h1, h2, h3 {
+h1, h2, h3, h4 {
   font-family: var(--font-display);
-  font-weight: 400;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
 code, .mono {
   font-family: var(--font-mono);
-  font-size: 0.875em;
+  font-size: 0.85em;
 }
+
+::selection { background: var(--navy-tint); color: var(--navy); }
+
+/* One visible focus ring everywhere, for keyboard users only. */
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Quieter scrollbars (Chromium/Edge/Firefox). */
+* { scrollbar-width: thin; scrollbar-color: #c3cad5 transparent; }
 
 /* ─── Utility ────────────────────────────────────────────────────────── */
 .sr-only {
   position: absolute; width: 1px; height: 1px;
   padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }

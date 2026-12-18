@@ -59,6 +59,17 @@ class TestMatchFile:
         assert item.item_name == ITEM_GUIDE_NEW
         assert item.item_pub is False  # hidden
 
+    def test_respondus_classic_guide_file_name(self):
+        """Respondus's Classic guide ("…Guide-Instructure-Student…") is the Classic guide, not the New one."""
+        item = match_file({"id": 5, "filename": "RLDB-QuickStartGuide-Instructure-Student+%281%29.pdf",
+                           "display_name": "RLDB-QuickStartGuide-Instructure-Student (1).pdf", "hidden": False})
+        assert item.item_name == ITEM_GUIDE_CLASSIC
+
+    def test_display_name_is_matched_too(self):
+        """A file whose stored filename differs is recognised by its display name."""
+        item = match_file({"id": 6, "filename": "file.pdf", "display_name": "Guide Classic.pdf", "hidden": False})
+        assert item.item_name == ITEM_GUIDE_CLASSIC
+
     def test_hidden_defaults_true_when_missing(self):
         """Reference default: hidden defaults True, so pub defaults False when key absent."""
         item = match_file({"id": 3, "filename": "Guide-something.pdf"})
@@ -163,6 +174,16 @@ class TestApplyModuleMembership:
         ]
         apply_module_membership(item, modules)
         assert item.mod_pub is True  # from the first (published) module, not the second
+
+    def test_a_published_module_wins_over_an_earlier_unpublished_one(self):
+        """An item in an instructor-only module and in a published one counts the published one."""
+        item = RespondusItem(item_name="X", item_type="Page", item_id=1)
+        modules = [
+            {"published": False, "items": [{"content_id": 1}]},
+            {"published": True, "items": [{"content_id": 1}]},
+        ]
+        apply_module_membership(item, modules)
+        assert item.in_mod is True and item.mod_pub is True
 
     def test_item_without_id_never_matches_id_less_module_items(self):
         """An item with no id must not "match" a sub-header that has no content_id."""

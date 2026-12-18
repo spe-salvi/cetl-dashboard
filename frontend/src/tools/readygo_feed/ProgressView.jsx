@@ -59,7 +59,6 @@ export default function ProgressView({ progress, stats, error, onReset }) {
             <StatPill label="skipped (no active teacher or student)" value={stats.skipped_empty.toLocaleString()} />
           )}
           <StatPill label="semester type" value={stats.semester_type} />
-          <StatPill label="Canvas instance" value={stats.env} />
         </div>
       )}
 
@@ -69,7 +68,7 @@ export default function ProgressView({ progress, stats, error, onReset }) {
           <div>
             <p className={styles.errorTitle}>No matching courses were found</p>
             <p className={styles.errorMsg}>
-              Check the term ID, search term, and Canvas instance (live/beta).
+              Check the term ID and search term.
             </p>
           </div>
         </div>

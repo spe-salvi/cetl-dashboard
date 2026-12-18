@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -14,7 +16,15 @@ class AuditRequest(BaseModel):
                      "this tool makes ~7 API calls per course, so an "
                      "accidental all-terms run is expensive to undo.",
     )
-    concurrency: int = Field(20, ge=1, le=50, description="Concurrent course checks.")
+    delivery: Literal["online", "on_ground", "all"] = Field(
+        "online",
+        description="Which courses to audit: online sections only (SIS id "
+                    "contains -OL-), on-ground only (every other section, "
+                    "hybrid included), or all of them.",
+    )
+    instance: Literal["live", "beta", "test"] = Field(
+        "live", description="The Canvas the run reads (and Apply changes): Live, Beta or Test.",
+    )
 
 
 class JobCreated(BaseModel):
@@ -55,3 +65,17 @@ class SummaryRowResponse(BaseModel):
     has_link: bool
     has_classic_quiz: bool
     has_new_quiz: bool
+
+
+class PlanRequest(AuditRequest):
+    """Body for POST /api/respondus_settings/plan: the same terms and courses as an audit."""
+
+
+class ApplyRequest(BaseModel):
+    """Body for POST /api/respondus_settings/apply."""
+
+    plan_job_id: str = Field(..., description="The finished Prepare job whose plan is applied.")
+    skip: list[int] = Field(
+        default_factory=list,
+        description="Course ids to leave out; every other course in the plan with changes is updated.",
+    )

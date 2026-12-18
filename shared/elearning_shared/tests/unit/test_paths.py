@@ -12,7 +12,7 @@ from elearning_shared import paths
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     """Clear every path-related variable so each test starts from the laptop layout."""
-    for key in ("CETL_DATA_DIR", "CACHE_PATH", "LOG_DIR", "MY_TOOL_DATA_PATH"):
+    for key in ("CETL_DATA_DIR", "CACHE_PATH", "ACTIVITY_DB_PATH", "PERMISSIONS_PATH", "LOG_DIR", "MY_TOOL_DATA_PATH"):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -26,6 +26,14 @@ class TestLaptopLayout:
     def test_cache_in_working_directory(self):
         """Without a data root the cache is cache.db in the working directory."""
         assert paths.cache_path() == Path("cache.db")
+
+    def test_activity_log_in_working_directory(self):
+        """Without a data root the activity log is activity.db in the working directory."""
+        assert paths.activity_db_path() == Path("activity.db")
+
+    def test_permissions_in_working_directory(self):
+        """Without a data root permissions are permissions.json in the working directory."""
+        assert paths.permissions_path() == Path("permissions.json")
 
     def test_logs_in_working_directory(self):
         """Without a data root logs go to ./logs."""
@@ -48,6 +56,9 @@ class TestServerLayout:
         monkeypatch.setenv("CETL_DATA_DIR", str(tmp_path))
         assert paths.data_root() == tmp_path
         assert paths.cache_path() == tmp_path / "cache" / "cache.db"
+        assert paths.activity_db_path() == tmp_path / "activity" / "activity.db"
+        assert paths.permissions_path() == tmp_path / "permissions" / "permissions.json"
+        assert (tmp_path / "activity").is_dir()
         assert paths.log_dir() == tmp_path / "logs"
         assert paths.tool_data_dir("lpi_management") == tmp_path / "data" / "lpi_management"
         assert paths.temp_dir() == tmp_path / "tmp"
@@ -67,9 +78,11 @@ class TestOverrides:
         monkeypatch.setenv("CETL_DATA_DIR", str(tmp_path / "root"))
         monkeypatch.setenv("CACHE_PATH", str(tmp_path / "elsewhere.db"))
         monkeypatch.setenv("LOG_DIR", str(tmp_path / "my-logs"))
+        monkeypatch.setenv("ACTIVITY_DB_PATH", str(tmp_path / "audit.db"))
         monkeypatch.setenv("MY_TOOL_DATA_PATH", str(tmp_path / "tool"))
         assert paths.cache_path() == tmp_path / "elsewhere.db"
         assert paths.log_dir() == tmp_path / "my-logs"
+        assert paths.activity_db_path() == tmp_path / "audit.db"
         assert paths.tool_data_dir("my_tool", "MY_TOOL_DATA_PATH") == tmp_path / "tool"
 
     def test_blank_values_are_ignored(self, monkeypatch, tmp_path):

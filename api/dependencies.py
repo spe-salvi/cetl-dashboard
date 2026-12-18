@@ -39,6 +39,11 @@ def get_cache(request: Request) -> SqliteCache:
     return request.app.state.cache
 
 
+def get_activity_log(request: Request):
+    """Return the process-wide activity log (``api.activity.ActivityLog``) from app state."""
+    return request.app.state.activity
+
+
 def get_job_registry(request: Request) -> JobRegistry:
     """Return the process-wide job registry from app state."""
     return request.app.state.jobs
@@ -68,3 +73,21 @@ def get_canvas(request: Request) -> CanvasClient:
             http_client=state.http,
         )
     return state.canvas
+
+
+# Header IIS sets on every request from the signed-in Windows user
+# (frontend/public/App_Code/RemoteUserModule.cs, after Windows
+# Authentication; it also drops any copy a browser sends). The backend
+# listens only on 127.0.0.1, so the header can only arrive through IIS.
+REMOTE_USER_HEADER = "X-Remote-User"
+
+
+def get_current_user(request: Request) -> str | None:
+    """
+    Return the signed-in user IIS passed along, e.g. ``EXAMPLE\\jdoe``.
+
+    None when there is no header or it is blank: local development
+    (no IIS in front) or IIS not forwarding the name.
+    """
+    value = request.headers.get(REMOTE_USER_HEADER, "").strip()
+    return value or None

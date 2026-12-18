@@ -21,23 +21,6 @@ from tools.ms_lti_report.service import scan_course
 logger = logging.getLogger(__name__)
 
 
-def _resolve_client(env: str, canvas: CanvasClient) -> CanvasClient:
-    """
-    live -> the shared, DI-injected client (CANVAS_BASE_URL/CANVAS_TOKEN).
-    beta -> a fresh client against CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA,
-    sharing the injected client's connection pool and cache. Not owned
-    (http_client is borrowed), so nothing needs closing afterward.
-    """
-    if env == "beta":
-        return CanvasClient(
-            base_url=tool_settings.canvas_base_url_beta,
-            token=tool_settings.canvas_token_beta,
-            cache=canvas._cache,
-            http_client=canvas.http_client,
-        )
-    return canvas
-
-
 async def run_ms_lti_report(
     job: Job,
     request_data: dict,
@@ -56,19 +39,17 @@ async def run_ms_lti_report(
     """
     metrics = RunMetrics()
 
-    env = request_data.get("env", "live")
     account_id = request_data.get("account_id") or shared_settings.canvas_account_id
     term_id = request_data.get("term_id")
     if not term_id:
         raise ValueError("term_id is required.")
-    concurrency = request_data.get("concurrency") or tool_settings.max_workers
+    concurrency = tool_settings.max_workers
 
-    client = _resolve_client(env, canvas)
-    metrics.register_canvas_client(client)
+    metrics.register_canvas_client(canvas)
 
     job.emit("start", message=f"Listing courses for term {term_id}...")
 
-    courses = await client.get_paginated_json(
+    courses = await canvas.get_paginated_json(
         f"/api/v1/accounts/{account_id}/courses",
         params={"enrollment_term_id": term_id},
     )
@@ -89,7 +70,7 @@ async def run_ms_lti_report(
         nonlocal completed, matched_courses
         try:
             async with semaphore:
-                rows = await scan_course(client, course)
+                rows = await scan_course(canvas, course)
             all_rows.extend(rows)
             if rows:
                 matched_courses += 1
@@ -111,7 +92,6 @@ async def run_ms_lti_report(
         await asyncio.gather(*[scan_one(c) for c in courses])
 
     stats = {
-        "env": env,
         "term_id": term_id,
         "courses_found": total_courses,
         "types_found": len(all_rows),

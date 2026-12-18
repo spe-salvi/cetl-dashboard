@@ -142,3 +142,69 @@ async def test_default_semaphore_is_created_when_none_provided(new_repo):
     svc = AccommodationService(new_repo)
     rows = await svc.audit_course(course_id=12977, engine="new")
     assert isinstance(rows, list)
+
+
+# ---------------------------------------------------------------------------
+# Quizzes within a course run a few at a time
+# ---------------------------------------------------------------------------
+
+def _quiz_list(n):
+    """n classic quizzes in course 1."""
+    from tools.accommodations_audit.models.canvas import Quiz
+    return [Quiz(course_id=1, quiz_id=q, engine="classic", title=f"Q{q}") for q in range(1, n + 1)]
+
+
+def _tracking_audit_quiz(svc, *, delays=None, fail_on=None):
+    """Replace audit_quiz with a stand-in that records overlap and returns one row per quiz."""
+    from tools.accommodations_audit.models.audit import AuditRow
+    state = {"count": 0, "peak": 0}
+
+    async def audit_quiz(*, course_id, quiz_id, engine, **kwargs):
+        """Sleep (later quizzes finish first), then return a row naming the quiz."""
+        state["count"] += 1
+        state["peak"] = max(state["peak"], state["count"])
+        try:
+            await asyncio.sleep((delays or {}).get(quiz_id, 0.01))
+            if quiz_id == fail_on:
+                raise ValueError(f"quiz {quiz_id} broke")
+            return [AuditRow(course_id=course_id, quiz_id=quiz_id, user_id=1, engine=engine)]
+        finally:
+            state["count"] -= 1
+
+    svc.audit_quiz = audit_quiz
+    return state
+
+
+async def test_audit_course_runs_quizzes_concurrently_in_order(monkeypatch):
+    """Up to QUIZ_CONCURRENCY quizzes overlap; rows keep quiz-list order; progress counts up."""
+    from tools.accommodations_audit import service
+
+    class Repo:
+        async def list_quizzes(self, *, course_id, engine):
+            return _quiz_list(10)
+
+    svc = AccommodationService(Repo())
+    # Earlier quizzes take longer, so they finish out of order.
+    state = _tracking_audit_quiz(svc, delays={q: 0.05 - q * 0.004 for q in range(1, 11)})
+    seen = []
+    rows = await svc.audit_course(
+        course_id=1, engine="classic", _course=object(),
+        on_quiz=lambda done, total, quiz: seen.append((done, total)),
+    )
+    assert [r.quiz_id for r in rows] == list(range(1, 11))
+    assert 1 < state["peak"] <= service.QUIZ_CONCURRENCY
+    assert seen == [(n, 10) for n in range(0, 11)]
+
+
+async def test_audit_course_raises_the_first_quiz_error_as_is():
+    """A failing quiz fails the course with its own error, not an ExceptionGroup."""
+    import pytest
+
+    class Repo:
+        async def list_quizzes(self, *, course_id, engine):
+            return _quiz_list(5)
+
+    svc = AccommodationService(Repo())
+    _tracking_audit_quiz(svc, fail_on=3)
+    with pytest.raises(ValueError, match="quiz 3 broke"):
+        await svc.audit_course(course_id=1, engine="classic", _course=object())

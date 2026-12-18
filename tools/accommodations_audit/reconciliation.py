@@ -3,7 +3,7 @@ Reconciles the official approved-accommodations report against a
 completed Canvas audit run.
 
 This is what makes the tool an *audit* rather than a report: the gold
-standard (``gold_standard.py``) says what the Center for Academic Success
+standard (``gold_standard.py``) says what the Center for Student Success
 (CAS) approved;
 this module checks whether Canvas actually reflects it, and separately
 flags anything configured in Canvas that no approval covers.

@@ -62,7 +62,7 @@ describe('PublishForm', () => {
     await user.click(screen.getByRole('button', { name: 'Preview' }))
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(onSubmit.mock.calls[0][0]).toEqual({
-      action: 'publish', modality: 'all', dry_run: true, concurrency: 20, term_id: 1,
+      action: 'publish', modality: 'all', dry_run: true, term_id: 1,
     })
   })
 
@@ -78,7 +78,7 @@ describe('PublishForm', () => {
     await user.click(screen.getByRole('checkbox', { name: /dry run/i }))
     await user.click(screen.getByRole('button', { name: 'Unpublish courses' }))
     expect(onSubmit.mock.calls[0][0]).toEqual({
-      action: 'unpublish', modality: 'online', dry_run: false, concurrency: 20,
+      action: 'unpublish', modality: 'online', dry_run: false,
       term_name: 'Fall 2026', account_id: 7,
     })
   })
@@ -93,19 +93,10 @@ describe('PublishForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('rejects out-of-range concurrency', async () => {
+  it('has no concurrency input', () => {
     mockTermsFetch()
-    const user = userEvent.setup()
-    const { onSubmit } = renderForm()
-    await screen.findByRole('option', { name: /Fall 2026/ })
-    await user.selectOptions(screen.getByLabelText('Term'), '1')
-    const concurrency = screen.getByLabelText('Concurrency')
-    await user.clear(concurrency)
-    await user.type(concurrency, '99')
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
-    // The browser's own min/max check blocks submit before the JS range check runs.
-    expect(concurrency).toBeInvalid()
-    expect(onSubmit).not.toHaveBeenCalled()
+    renderForm()
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
   })
 
   it('shows a fallback hint when the term list cannot load', async () => {

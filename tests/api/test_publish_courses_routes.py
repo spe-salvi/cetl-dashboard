@@ -39,7 +39,7 @@ def stub_work(monkeypatch):
         """Fake pipeline: emits a start event and returns one row."""
         job.emit("start", message="Resolving enrollment term...")
         await asyncio.sleep(0)
-        dry_run = request_data.get("dry_run", False)
+        dry_run = request_data.get("dry_run", True)   # same fallback as the real pipeline
         return {
             "rows": [_stub_row("dry_run" if dry_run else "success")],
             "stats": {
@@ -62,9 +62,9 @@ async def _hang(job, request_data, *, canvas):
 
 
 def _post_and_wait(client, registry, body=None):
-    """Posts a run and waits for the job to finish; returns the job id."""
+    """Posts a real (not dry) run and waits for the job to finish; returns the job id."""
     job_id = client.post(
-        "/api/publish_courses", json=body or {"term_id": 1, "action": "publish"},
+        "/api/publish_courses", json=body or {"term_id": 1, "action": "publish", "dry_run": False},
     ).json()["job_id"]
     wait_for_job(registry, job_id)
     return job_id
@@ -115,14 +115,6 @@ class TestPostValidation:
         """An action other than publish/unpublish is a 422."""
         response = client.post(
             "/api/publish_courses", json={"term_id": 1, "action": "delete"},
-        )
-        assert response.status_code == 422
-
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency above 50 is a 422."""
-        response = client.post(
-            "/api/publish_courses",
-            json={"term_id": 1, "action": "publish", "concurrency": 999},
         )
         assert response.status_code == 422
 
@@ -273,7 +265,7 @@ class TestDownload:
     def test_completed_returns_xlsx(self, client, stub_work, registry):
         """A finished real run downloads as an xlsx named with _run_."""
         job_id = client.post(
-            "/api/publish_courses", json={"term_id": 1, "action": "publish"},
+            "/api/publish_courses", json={"term_id": 1, "action": "publish", "dry_run": False},
         ).json()["job_id"]
         wait_for_job(registry, job_id)
 
@@ -420,16 +412,8 @@ class TestMoreValidation:
         )
         assert response.status_code == 422
 
-    def test_concurrency_zero_returns_422(self, client, stub_work):
-        """Concurrency of 0 is a 422."""
-        response = client.post(
-            "/api/publish_courses",
-            json={"term_id": 1, "action": "publish", "concurrency": 0},
-        )
-        assert response.status_code == 422
-
     def test_request_defaults_passed_to_work(self, client, registry, monkeypatch):
-        """Defaults (modality all, dry_run off, concurrency 20) reach the pipeline."""
+        """Defaults (modality all, dry_run ON) reach the pipeline: a bare request never writes."""
         seen = {}
 
         async def capture(job, request_data, *, canvas):
@@ -440,8 +424,8 @@ class TestMoreValidation:
         monkeypatch.setattr("tools.publish_courses.routes.run_publish_courses", capture)
         _post_and_wait(client, registry, {"term_id": 3, "action": "unpublish"})
         assert seen["modality"] == "all"
-        assert seen["dry_run"] is False
-        assert seen["concurrency"] == 20
+        assert seen["dry_run"] is True
+        assert "concurrency" not in seen
         assert seen["action"] == "unpublish"
 
 

@@ -22,7 +22,6 @@ class DeleteInactiveRequest(BaseModel):
                            "one. Bare inputs with no UTC offset are treated as "
                            "America/New_York. Omit for an ordinary run.",
     )
-    concurrency: int = Field(20, ge=1, le=50, description="Concurrent enrollment fetches/deletions.")
 
 
 class JobCreated(BaseModel):

@@ -15,11 +15,8 @@ polling-only run store:
 - ``GET /profiles``          — available profiles, so the frontend can
   build a profile selector without hardcoding the list (mirrors the
   reference's ``GET /api/config``'s ``profiles`` list)
-- ``GET /config``            — which non-live environments are configured
 
-``env`` (live/beta/test) is a genuine per-request field here, unlike
-delete_inactive/publish_courses/portfolio_provisioning's static,
-process-wide CANVAS_ENV — see config.py's module docstring.
+Runs always target live Canvas.
 """
 
 from __future__ import annotations
@@ -36,9 +33,8 @@ from api.dependencies import get_canvas, get_job_registry
 from elearning_shared.clients.canvas_client import CanvasClient
 from elearning_shared.jobs import JobRegistry, JobStatus
 
-from tools.portfolio_copy.config import is_env_configured
 from tools.portfolio_copy.orchestration import run_portfolio_copy
-from tools.portfolio_copy.profiles import PROFILES, get_profile
+from tools.portfolio_copy.profiles import PROFILES, get_profile, with_code_prefix
 from tools.portfolio_copy.exceptions import UnknownProfileError
 from tools.portfolio_copy.schemas import CopyResultOut, JobCreated, ProfileOut, StartRunIn
 
@@ -52,18 +48,11 @@ async def list_profiles() -> list[dict]:
     """Every available copy profile, so the frontend can build a profile selector (and reveal the email textarea for search-mode profiles) without hardcoding the list."""
     return [
         {"key": p.key, "label": p.label, "source_mode": p.source_mode,
-         "dest_sub_account_id": p.dest_sub_account_id}
+         "dest_sub_account_id": p.dest_sub_account_id,
+         "default_code_prefix": p.default_code_prefix, "code_suffix": p.code_suffix,
+         "supports_overwrite": p.supports_overwrite}
         for p in PROFILES.values()
     ]
-
-
-@router.get("/config")
-async def get_config() -> dict:
-    """Non-sensitive config the frontend needs at startup: which non-live environments are configured."""
-    return {
-        "beta_configured": is_env_configured("beta"),
-        "test_configured": is_env_configured("test"),
-    }
 
 
 @router.post("", response_model=JobCreated, status_code=202)
@@ -81,28 +70,36 @@ async def start_run(
     if body.dest_account_id is not None:
         profile = dataclasses.replace(profile, dest_sub_account_id=body.dest_account_id)
 
+    if body.code_prefix is not None:
+        try:
+            profile = with_code_prefix(profile, body.code_prefix)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    if body.overwrite and not profile.supports_overwrite:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The '{profile.key}' profile does not support overwrite.",
+        )
+
     if profile.source_mode == "search" and not any(e.strip() for e in body.emails or []):
         raise HTTPException(
             status_code=422,
             detail=f"The '{profile.key}' profile requires at least one email address.",
         )
 
-    if not is_env_configured(body.env):
-        raise HTTPException(
-            status_code=422,
-            detail=f"CANVAS_BASE_URL_{body.env.upper()} is not configured — cannot target the {body.env} environment.",
-        )
-
     async def work(job):
         """Background job body: runs the copy pipeline with the validated request."""
         return await run_portfolio_copy(
-            job, profile, body.dry_run, body.env, body.emails, canvas=canvas,
+            job, profile, body.dry_run, body.emails, canvas=canvas,
+            overwrite=body.overwrite,
         )
 
     job = registry.submit(tool="portfolio_copy", work=work)
     logger.info(
-        "portfolio_copy job %s created: profile=%s dest_account=%d dry_run=%s env=%s emails=%d",
-        job.id, profile.key, profile.dest_sub_account_id, body.dry_run, body.env,
+        "portfolio_copy job %s created: profile=%s dest_account=%d code_prefix=%s overwrite=%s dry_run=%s emails=%d",
+        job.id, profile.key, profile.dest_sub_account_id,
+        body.code_prefix or profile.default_code_prefix, body.overwrite, body.dry_run,
         len(body.emails or []),
     )
     return JobCreated(job_id=job.id)
@@ -215,7 +212,8 @@ def _write_xlsx_to_buffer(rows: list[dict]) -> io.BytesIO:
     """Build the one-sheet "Portfolio Copy" xlsx from result rows, with columns sized to their content."""
     import pandas as pd
 
-    columns = ["email", "username", "source_id", "source_code", "dest_id", "success", "error"]
+    columns = ["email", "username", "source_id", "source_code", "dest_id", "success", "error", "deleted_ids"]
+    rows = [{**r, "deleted_ids": ", ".join(str(i) for i in r.get("deleted_ids") or [])} for r in rows]
     df = pd.DataFrame(rows, columns=columns) if rows else pd.DataFrame(columns=columns)
 
     buffer = io.BytesIO()

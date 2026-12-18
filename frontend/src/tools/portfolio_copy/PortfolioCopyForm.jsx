@@ -1,38 +1,53 @@
 import { useState, useEffect } from 'react'
 import styles from './PortfolioCopyForm.module.css'
 
-const ENVS = [
-  { value: 'live', label: 'Live' },
-  { value: 'beta', label: 'Beta', requiresKey: 'betaConfigured' },
-  { value: 'test', label: 'Test', requiresKey: 'testConfigured' },
-]
-
 /**
  * Run-configuration form: profile picker, faculty emails (search-mode
- * profiles only), target account, environment and the dry-run checkbox.
+ * profiles only), target account and the dry-run checkbox. Runs always
+ * target live Canvas.
  * Unticking dry run reveals a warning and requires typing COPY before the
  * form will submit a run that creates courses in Canvas.
  */
 export default function PortfolioCopyForm({
-  profiles, betaConfigured, testConfigured,
+  profiles,
   onSubmit, onAbort, disabled, running,
 }) {
   const [profile, setProfile] = useState('')
   const [dryRun, setDryRun] = useState(true)
-  const [env, setEnv] = useState('live')
   const [emailsText, setEmailsText] = useState('')
   const [destAccount, setDestAccount] = useState('')
+  const [customPrefix, setCustomPrefix] = useState(false)
+  const [codePrefix, setCodePrefix] = useState('')
+  const [overwrite, setOverwrite] = useState(false)
   const [confirmText, setConfirmText] = useState('')
   const [error, setError] = useState('')
 
   const activeProfile = profiles.find(p => p.key === profile) || profiles[0]
   const isSearchMode = activeProfile?.source_mode === 'search'
+  const defaultPrefix = activeProfile?.default_code_prefix || null
+  const codeSuffix = activeProfile?.code_suffix || ''
+  const canOverwrite = Boolean(activeProfile?.supports_overwrite)
+  const sendOverwrite = canOverwrite && overwrite
+  // A real overwrite run deletes courses, so it takes a different word.
+  const confirmWord = sendOverwrite ? 'OVERWRITE' : 'COPY'
   const emails = emailsText.split('\n').map(l => l.trim()).filter(Boolean)
+  const effectivePrefix = customPrefix ? codePrefix.trim() : defaultPrefix
 
-  // Pre-fill the target account with the selected profile's default.
+  // Pre-fill the target account and code prefix with the selected profile's
+  // defaults; switching profile turns the custom prefix and overwrite off again.
   useEffect(() => {
     if (activeProfile) setDestAccount(String(activeProfile.dest_sub_account_id ?? ''))
+    setCustomPrefix(false)
+    setCodePrefix(activeProfile?.default_code_prefix || '')
+    setOverwrite(false)
   }, [activeProfile?.key])
+
+  // The COPY/OVERWRITE confirmation is for one run with one set of choices:
+  // changing any of them (profile, overwrite, dry run, target account)
+  // empties it, so it has to be typed again.
+  useEffect(() => {
+    setConfirmText('')
+  }, [activeProfile?.key, overwrite, dryRun, destAccount])
 
   /** Checks the inputs (including the COPY confirmation for real runs) and hands a payload to onSubmit. */
   function handleSubmit(e) {
@@ -51,21 +66,30 @@ export default function PortfolioCopyForm({
       setError('Target account ID must be a positive whole number.')
       return
     }
-    if (!dryRun && confirmText.trim().toUpperCase() !== 'COPY') {
-      setError('Type COPY in the confirmation box to create courses in Canvas.')
+    const sendPrefix = Boolean(defaultPrefix) && customPrefix
+    if (sendPrefix && !/^[A-Za-z0-9_.-]{1,20}$/.test(codePrefix.trim())) {
+      setError('Course code prefix must be 1–20 letters, digits, "-", "_" or ".".')
+      return
+    }
+    if (!dryRun && confirmText.trim().toUpperCase() !== confirmWord) {
+      setError(sendOverwrite
+        ? 'Type OVERWRITE in the confirmation box to create courses and delete the old copies in Canvas.'
+        : 'Type COPY in the confirmation box to create courses in Canvas.')
       return
     }
     setError('')
-    onSubmit({
+    const payload = {
       profile: key,
       dry_run: dryRun,
-      env,
       emails: isSearchMode ? emails : null,
       dest_account_id: destAccountId,
-    }, setError)
+    }
+    if (sendPrefix) payload.code_prefix = codePrefix.trim()
+    if (sendOverwrite) payload.overwrite = true
+    // Every real run needs the word typed again, even with the same settings.
+    if (!dryRun) setConfirmText('')
+    onSubmit(payload, setError)
   }
-
-  const configured = { betaConfigured, testConfigured }
 
   return (
     <form className={styles.form} onSubmit={handleSubmit}>
@@ -86,10 +110,47 @@ export default function PortfolioCopyForm({
         </div>
         <p className={styles.hint}>
           {isSearchMode
-            ? 'Looks up each faculty member’s Canvas portfolio by email and copies it with a "-R" course code suffix.'
-            : 'Copies every portfolio course in the configured department sub-accounts with an "FA-" course code prefix.'}
+            ? `Looks up each faculty member’s Canvas portfolio by email and copies it with a "${effectivePrefix || 'P-'}" course code prefix and a "${codeSuffix || '-R'}" suffix.`
+            : `Copies every portfolio course in the configured department sub-accounts with a "${effectivePrefix || 'P-'}" course code prefix.`}
         </p>
       </div>
+
+      {defaultPrefix && (
+        <div className={styles.field}>
+          <label className={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={customPrefix}
+              onChange={e => setCustomPrefix(e.target.checked)}
+              disabled={disabled}
+            />
+            <span>
+              Custom course code prefix
+              <span className={styles.checkboxHint}> — default is "{defaultPrefix}".</span>
+            </span>
+          </label>
+          {customPrefix && (
+            <>
+              <label className={styles.label} htmlFor="code_prefix">Course code prefix</label>
+              <input
+                id="code_prefix"
+                className={styles.input}
+                type="text"
+                maxLength={20}
+                placeholder={defaultPrefix}
+                value={codePrefix}
+                onChange={e => setCodePrefix(e.target.value)}
+                disabled={disabled}
+                autoComplete="off"
+              />
+              <p className={styles.hint}>
+                Replaces the leading "P-" of each source code: P-SMITH-PORT becomes{' '}
+                {(codePrefix.trim() || defaultPrefix)}SMITH-PORT{codeSuffix}. Include any trailing "-" yourself.
+              </p>
+            </>
+          )}
+        </div>
+      )}
 
       {isSearchMode && (
         <div className={styles.field}>
@@ -130,26 +191,23 @@ export default function PortfolioCopyForm({
         </p>
       </div>
 
-      <div className={styles.field}>
-        <span className={styles.label}>Environment</span>
-        <div className={styles.pillRow}>
-          {ENVS.map(({ value, label, requiresKey }) => {
-            const available = !requiresKey || configured[requiresKey]
-            return (
-              <button
-                key={value}
-                type="button"
-                className={`${styles.pill} ${env === value ? styles.pillActive : ''}`}
-                onClick={() => available && setEnv(value)}
-                disabled={disabled || !available}
-                title={!available ? 'Not configured' : undefined}
-              >
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      {canOverwrite && (
+        <label className={styles.checkboxRow}>
+          <input
+            type="checkbox"
+            checked={overwrite}
+            onChange={e => setOverwrite(e.target.checked)}
+            disabled={disabled}
+          />
+          <span>
+            Overwrite
+            <span className={styles.checkboxHint}>
+              {' '}— after each new copy succeeds, deletes the courses already in account{' '}
+              {destAccount || '—'} with the same course code. Other courses are left alone.
+            </span>
+          </span>
+        </label>
+      )}
 
       <label className={styles.checkboxRow}>
         <input
@@ -166,14 +224,20 @@ export default function PortfolioCopyForm({
 
       {!dryRun && (
         <div className={styles.dangerBox}>
-          <p className={styles.dangerTitle}>This creates new courses in Canvas ({env}).</p>
+          <p className={styles.dangerTitle}>
+            {sendOverwrite
+              ? 'This creates new courses and DELETES old ones in live Canvas.'
+              : 'This creates new courses in live Canvas.'}
+          </p>
           <p className={styles.dangerBody}>
             Every portfolio found gets a new course in account {destAccount || '—'} and a
-            full content copy. Running it twice makes duplicate courses, and cancelling
-            does not remove copies already made. Do a dry run first.
+            full content copy.{' '}
+            {sendOverwrite
+              ? 'Once a copy succeeds, existing courses in that account with the same course code are deleted (a Canvas admin can restore them). Check the dry run’s “Replaces” column first.'
+              : 'Running it twice makes duplicate courses, and cancelling does not remove copies already made. Do a dry run first.'}
           </p>
           <label className={styles.field}>
-            <span className={styles.label}>Type COPY to confirm</span>
+            <span className={styles.label}>Type {confirmWord} to confirm</span>
             <input
               className={styles.input}
               type="text"

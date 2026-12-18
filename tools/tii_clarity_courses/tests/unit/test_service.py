@@ -16,6 +16,9 @@ from tools.tii_clarity_courses.service import (
 )
 
 
+BASE_URL = "https://canvas.example.edu"
+
+
 def _assignment(id, url, name="Test Assignment", submission_types=None):
     """Build a Canvas assignment dict that launches the given external-tool URL."""
     return {
@@ -29,6 +32,7 @@ def _assignment(id, url, name="Test Assignment", submission_types=None):
 def _mock_canvas(assignments):
     """A fake CanvasClient whose paginated fetch returns the given assignments."""
     canvas = AsyncMock()
+    canvas.base_url = BASE_URL
     canvas.get_paginated_json.return_value = assignments
     return canvas
 
@@ -44,6 +48,20 @@ class TestFetchAndFilter:
         assert rows[0]["assignment_name"] == "Writing Assignment"
         assert rows[0]["course_id"] == "THE-501-OL-1"
         assert rows[0]["assignment_id"] == 1
+
+    async def test_rows_link_to_course_and_assignment(self):
+        """Each row carries Canvas links to its course and assignment, built from the client's base URL."""
+        canvas = _mock_canvas([_assignment(7, WRITING_CLARITY_URL)])
+        rows = await fetch_and_filter(canvas, {"id": 101, "sis_course_id": "THE-501-OL-1"})
+        assert rows[0]["course_url"] == f"{BASE_URL}/courses/101"
+        assert rows[0]["assignment_url"] == f"{BASE_URL}/courses/101/assignments/7"
+
+    async def test_links_use_canvas_id_when_no_sis_id(self):
+        """Links use the Canvas course id, so a course with no SIS ID still gets them."""
+        canvas = _mock_canvas([_assignment(8, STANDARD_CLARITY_URL)])
+        rows = await fetch_and_filter(canvas, {"id": 55, "sis_course_id": None})
+        assert rows[0]["course_url"] == f"{BASE_URL}/courses/55"
+        assert rows[0]["assignment_url"] == f"{BASE_URL}/courses/55/assignments/8"
 
     async def test_standard_clarity_detected(self):
         """An lfw-launch assignment is labelled Standard Clarity."""

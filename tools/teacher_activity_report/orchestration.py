@@ -30,22 +30,6 @@ from tools.teacher_activity_report.service import run_report
 logger = logging.getLogger(__name__)
 
 
-def _resolve_base_url(env: str) -> str:
-    """live -> the shared plain CANVAS_BASE_URL; beta -> CANVAS_BASE_URL_BETA."""
-    from elearning_shared.config import settings as shared_settings
-    if env == "beta":
-        return tool_settings.canvas_base_url_beta
-    return shared_settings.canvas_base_url
-
-
-def _resolve_token(env: str) -> str:
-    """Pick the API token matching `_resolve_base_url`: the shared CANVAS_TOKEN for live, CANVAS_TOKEN_BETA for beta."""
-    from elearning_shared.config import settings as shared_settings
-    if env == "beta":
-        return tool_settings.canvas_token_beta
-    return shared_settings.canvas_token
-
-
 async def run_teacher_activity_report(job: Job, request_data: dict, *, account_id: int | None = None) -> dict:
     """
     Execute one report run: check the request, log in to Canvas
@@ -59,21 +43,15 @@ async def run_teacher_activity_report(job: Job, request_data: dict, *, account_i
 
     metrics = RunMetrics()
 
-    env = request_data.get("env", "live")
     term_id = request_data.get("term_id")
     if not term_id:
         raise ValueError("term_id is required.")
 
     search_term = request_data.get("search_term") or tool_settings.search_term
-    max_workers = request_data.get("max_workers") or tool_settings.max_workers
-    comment_workers = request_data.get("comment_workers") or tool_settings.comment_workers
+    max_workers = tool_settings.max_workers
+    comment_workers = tool_settings.comment_workers
     resolved_account_id = account_id or request_data.get("account_id") or shared_settings.canvas_account_id
 
-    if env != "live":
-        raise ValueError(
-            "This report logs in to Canvas automatically, which only works on the live "
-            "instance — beta isn't supported."
-        )
     if not web_login.auto_login_available():
         raise ValueError(
             "This report needs to log in to Canvas itself — configure "
@@ -81,8 +59,9 @@ async def run_teacher_activity_report(job: Job, request_data: dict, *, account_i
             "(+ CANVAS_ADMIN_TOTP_SECRET) in .env."
         )
 
-    base_url = _resolve_base_url(env)
-    token = _resolve_token(env)
+    # Always live Canvas: the automatic login only works there.
+    base_url = shared_settings.canvas_base_url
+    token = shared_settings.canvas_token
 
     # The teacher-activity page has no API; scraping it needs a real browser
     # session. Log in (MFA included) the same way gradebook_export does, and
@@ -98,7 +77,7 @@ async def run_teacher_activity_report(job: Job, request_data: dict, *, account_i
         raise ValueError(f"Automatic Canvas login failed: {exc}") from exc
     cookies = {"canvas_session": session_cookie, "_csrf_token": csrf_token}
 
-    job.emit("progress", message=f"Resolving courses for term {term_id} ({env})...")
+    job.emit("progress", message=f"Resolving courses for term {term_id}...")
 
     loop = asyncio.get_running_loop()
     warnings: list[str] = []
@@ -142,7 +121,6 @@ async def run_teacher_activity_report(job: Job, request_data: dict, *, account_i
 
     stats = {
         "term_id": term_id,
-        "env": env,
         "search_term": search_term,
         "row_count": len(rows),
         "course_count": len(unique_courses),

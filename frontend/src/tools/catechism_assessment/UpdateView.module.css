@@ -1,0 +1,120 @@
+/* The Update tab's plan and outcome; tables and badges come from ResultsView.module.css. */
+
+.planList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.planItem {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  background: var(--white);
+  font-size: 0.8125rem;
+}
+
+.stepList {
+  margin: 0.375rem 0 0;
+  padding-left: 1.125rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: var(--text);
+}
+
+.stepOk { color: var(--success-fg); list-style: none; margin-left: -1.125rem; }
+.stepFailed { color: var(--error-fg); list-style: none; margin-left: -1.125rem; }
+.stepError {
+  margin-left: 1.25rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.note {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--warning-fg);
+}
+
+.notSynced {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--error-fg);
+}
+
+.select {
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  padding: 0.375rem 0.5rem;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  max-width: 100%;
+}
+.select:focus { border-color: var(--navy); outline: none; }
+.select:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.applyBar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  background: var(--cream);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.applySummary {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+
+.apply {
+  flex-shrink: 0;
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.625rem 1.25rem;
+  background: var(--navy);
+  color: var(--cream);
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.apply:hover:not(:disabled) { background: var(--navy-light); }
+.apply:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border-light);
+  margin-top: 0.75rem;
+}
+
+.tab {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0.5rem 1rem;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tab:hover:not(:disabled) { color: var(--navy); }
+.tab:disabled { opacity: 0.5; cursor: not-allowed; }
+.tabActive {
+  color: var(--navy);
+  border-bottom-color: var(--navy);
+}

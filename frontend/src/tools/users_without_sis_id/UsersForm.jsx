@@ -2,13 +2,12 @@ import { useState } from 'react'
 import styles from './UsersForm.module.css'
 
 /**
- * Sidebar form for the report: optional account id, the Logins-verification toggle,
- * and its concurrency. Validates locally, then hands the payload to onSubmit.
+ * Sidebar form for the report: optional account id, and the Logins-verification
+ * toggle. Validates locally, then hands the payload to onSubmit.
  */
 export default function UsersForm({ onSubmit, onAbort, disabled, running }) {
   const [accountId, setAccountId] = useState('')
   const [verifyLogins, setVerifyLogins] = useState(true)
-  const [concurrency, setConcurrency] = useState(20)
   const [error, setError] = useState('')
 
   /** Check the inputs, build the POST body, and pass along setError so server 422s show here too. */
@@ -19,13 +18,9 @@ export default function UsersForm({ onSubmit, onAbort, disabled, running }) {
       setError('Account ID must be a positive whole number.')
       return
     }
-    if (concurrency < 1 || concurrency > 50) {
-      setError('Concurrency must be between 1 and 50.')
-      return
-    }
     setError('')
 
-    const payload = { verify_logins: verifyLogins, concurrency: Number(concurrency) }
+    const payload = { verify_logins: verifyLogins }
     if (trimmedAccount) payload.account_id = Number(trimmedAccount)
 
     onSubmit(payload, setError)
@@ -61,22 +56,6 @@ export default function UsersForm({ onSubmit, onAbort, disabled, running }) {
           </span>
         </span>
       </label>
-
-      {verifyLogins && (
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-          <input
-            id="concurrency"
-            className={styles.input}
-            type="number"
-            min={1}
-            max={50}
-            value={concurrency}
-            onChange={e => setConcurrency(e.target.value)}
-            disabled={disabled}
-          />
-        </div>
-      )}
 
       {error && <p className={styles.error}>{error}</p>}
 

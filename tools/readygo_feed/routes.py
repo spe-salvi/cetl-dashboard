@@ -16,18 +16,19 @@ import csv
 import io
 import json
 import logging
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from api.dependencies import get_canvas, get_job_registry
 from elearning_shared.clients.canvas_client import CanvasClient
-from elearning_shared.jobs import JobRegistry, JobStatus
+from elearning_shared.jobs import Job, JobRegistry, JobStatus
 
 from tools.readygo_feed.config import settings as tool_settings
 from tools.readygo_feed.orchestration import run_readygo_feed
 from tools.readygo_feed.schemas import JobCreated, ReadyGoRequest, SegmentSummary
-from tools.readygo_feed.service import READYGO_COLUMNS
+from tools.readygo_feed.service import CHANGE_COLUMNS, READYGO_COLUMNS
 
 logger = logging.getLogger(__name__)
 
@@ -36,18 +37,10 @@ router = APIRouter(prefix="/api/readygo_feed", tags=["readygo_feed"])
 
 @router.get("/config")
 async def get_config() -> dict:
-    """Non-sensitive config the frontend needs at startup (defaults, whether beta is set up)."""
-    beta_configured = True
-    try:
-        tool_settings.canvas_base_url_beta
-        tool_settings.canvas_token_beta
-    except Exception:
-        beta_configured = False
+    """Non-sensitive config the frontend needs at startup: the default term and search term."""
     return {
-        "beta_configured": beta_configured,
         "default_term": tool_settings.default_term,
         "default_search_term": tool_settings.search_term,
-        "default_semester_type": tool_settings.semester_type,
     }
 
 
@@ -87,9 +80,21 @@ async def cancel_run(
 
 
 def _segment_summaries(result: dict | None) -> list[dict]:
-    """Reduce a result's segments to label + count, dropping the row data."""
-    segments = (result or {}).get("segments", [])
-    return [{"label": s["label"], "count": s["count"]} for s in segments]
+    """
+    Reduce a result's segments to label, count and change counts, dropping
+    the row data. ``added``/``removed`` are None when the run had no earlier
+    run of the same term to compare with.
+    """
+    summaries = []
+    for s in (result or {}).get("segments", []):
+        changes = s.get("changes")
+        summaries.append({
+            "label": s["label"],
+            "count": s["count"],
+            "added": changes["added"] if changes else None,
+            "removed": changes["removed"] if changes else None,
+        })
+    return summaries
 
 
 @router.get("/{job_id}")
@@ -159,6 +164,46 @@ async def download_segment(
     registry: JobRegistry = Depends(get_job_registry),
 ) -> StreamingResponse:
     """Download one segment of a finished job as a ReadyGo-format CSV."""
+    segment = _finished_segment(registry, job_id, label)
+    buffer = _write_segment_csv(segment["rows"])
+    filename = segment_filename(registry.get(job_id), label)
+    return StreamingResponse(
+        buffer,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/{job_id}/segments/{label}/changes")
+async def download_segment_changes(
+    job_id: str,
+    label: str,
+    registry: JobRegistry = Depends(get_job_registry),
+) -> StreamingResponse:
+    """
+    Download what changed in one segment since the previous run of the
+    same term, as a CSV of added and removed courses. 404 when this run
+    had no earlier run of its term to compare with.
+    """
+    segment = _finished_segment(registry, job_id, label)
+    changes = segment.get("changes")
+    if changes is None:
+        raise HTTPException(
+            status_code=404,
+            detail="This run has no earlier run of the same term to compare with.",
+        )
+
+    buffer = _write_csv(changes["rows"], CHANGE_COLUMNS)
+    filename = segment_filename(registry.get(job_id), label, suffix="changes")
+    return StreamingResponse(
+        buffer,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _finished_segment(registry: JobRegistry, job_id: str, label: str) -> dict:
+    """One segment of a finished job; 404 for an unknown job or label, 409 while running."""
     job = registry.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -167,20 +212,38 @@ async def download_segment(
             status_code=409,
             detail=f"Job is not complete (status: {job.status.value})",
         )
-
     segments = (job.result or {}).get("segments", [])
     segment = next((s for s in segments if s["label"] == label), None)
     if segment is None:
         raise HTTPException(status_code=404, detail=f"Segment '{label}' not found on this job")
+    return segment
 
-    buffer = _write_segment_csv(segment["rows"])
 
-    filename = f"readygo_{label}_{job_id[:8]}.csv"
-    return StreamingResponse(
-        buffer,
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+def _slug(text: str) -> str:
+    """Lower-case `text` and reduce it to letters, digits and single hyphens."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def segment_filename(job: Job, label: str, suffix: str = "") -> str:
+    """
+    Download name for one segment: ``readygo_<term>_<label>_<run date>.csv``,
+    e.g. ``readygo_summer-2027_grad_ol_one_2026-12-09.csv``. A `suffix`
+    goes after the label: the changes file is
+    ``readygo_summer-2027_grad_ol_one_changes_2026-12-09.csv``.
+
+    The term is the run's term name, slugged so it is safe in a header;
+    a run without a name falls back to ``term-<id>``. The date is the day
+    the run was started, in the server's local time.
+    """
+    stats = (job.result or {}).get("stats") or {}
+    term = _slug(stats.get("term_name") or "")
+    if not term:
+        term = f"term-{stats['term_id']}" if stats.get("term_id") else "term"
+    run_date = job.created_at.astimezone().strftime("%Y-%m-%d")
+    name = _slug(label).replace("-", "_") or "segment"
+    if suffix:
+        name = f"{name}_{suffix}"
+    return f"readygo_{term}_{name}_{run_date}.csv"
 
 
 def _write_segment_csv(rows: list[dict]) -> io.BytesIO:
@@ -190,8 +253,13 @@ def _write_segment_csv(rows: list[dict]) -> io.BytesIO:
     Matches the reference's utf-8-sig (BOM) encoding, so the CSV opens
     correctly in Excel — ReadyGo's own upload tooling expects this too.
     """
+    return _write_csv(rows, READYGO_COLUMNS)
+
+
+def _write_csv(rows: list[dict], columns: list[str]) -> io.BytesIO:
+    """Write rows as an in-memory UTF-8-with-BOM CSV with the given header."""
     text_buffer = io.StringIO()
-    writer = csv.DictWriter(text_buffer, fieldnames=READYGO_COLUMNS)
+    writer = csv.DictWriter(text_buffer, fieldnames=columns)
     writer.writeheader()
     for row in rows:
         writer.writerow(row)

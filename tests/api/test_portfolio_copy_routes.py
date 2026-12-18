@@ -40,11 +40,11 @@ def client(registry):
 
 def _stub_run(monkeypatch, rows=None, seen=None):
     """Replace run_portfolio_copy with a fake that records its arguments in `seen` and returns `rows`."""
-    async def fake_run(job, profile, dry_run, env, emails, *, canvas):
+    async def fake_run(job, profile, dry_run, emails, *, canvas, overwrite=False):
         """Record what the route passed and return a canned result."""
         if seen is not None:
-            seen.update(profile=profile, dry_run=dry_run, env=env, emails=emails)
-        return {"rows": rows or [], "summary": {"dry_run": dry_run, "env": env,
+            seen.update(profile=profile, dry_run=dry_run, emails=emails, overwrite=overwrite)
+        return {"rows": rows or [], "summary": {"dry_run": dry_run,
                                                "profile": profile.key, **_EMPTY_SUMMARY}}
 
     monkeypatch.setattr("tools.portfolio_copy.routes.run_portfolio_copy", fake_run)
@@ -52,7 +52,7 @@ def _stub_run(monkeypatch, rows=None, seen=None):
 
 def _stub_hanging_run(monkeypatch):
     """Replace run_portfolio_copy with a fake that never finishes, to test running-job behavior."""
-    async def fake_run(job, profile, dry_run, env, emails, *, canvas):
+    async def fake_run(job, profile, dry_run, emails, *, canvas, overwrite=False):
         """Wait forever (until cancelled)."""
         await asyncio.sleep(3600)
 
@@ -69,7 +69,7 @@ def _wait_running(registry, job_id):
 
 
 class TestProfilesAndConfig:
-    """GET /profiles and GET /config."""
+    """GET /profiles."""
 
     def test_list_profiles(self, client):
         """Both profiles are listed."""
@@ -83,23 +83,6 @@ class TestProfilesAndConfig:
         profiles = {p["key"]: p for p in client.get("/api/portfolio_copy/profiles").json()}
         assert profiles["faculty_awards"]["source_mode"] == "sub_accounts"
         assert profiles["tenure_promotion"]["source_mode"] == "search"
-
-    def test_get_config(self, client):
-        """Config reports whether beta and test are configured."""
-        response = client.get("/api/portfolio_copy/config")
-        assert response.status_code == 200
-        body = response.json()
-        assert "beta_configured" in body
-        assert "test_configured" in body
-
-    def test_get_config_reflects_env_vars(self, client, monkeypatch):
-        """beta_configured turns true once both beta URL and token are set."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "tok")
-        monkeypatch.delenv("CANVAS_BASE_URL_TEST", raising=False)
-        body = client.get("/api/portfolio_copy/config").json()
-        assert body == {"beta_configured": True, "test_configured": False}
-
 
 class TestStartRun:
     """POST /api/portfolio_copy: validation and what gets passed to the run."""
@@ -125,25 +108,6 @@ class TestStartRun:
         assert "at least one email" in response.json()["detail"]
         assert registry.list_jobs() == []
 
-    def test_bad_env_returns_422(self, client):
-        """Only live, beta and test are accepted."""
-        response = client.post(
-            "/api/portfolio_copy",
-            json={"profile": "faculty_awards", "env": "production"},
-        )
-        assert response.status_code == 422
-
-    def test_unconfigured_beta_returns_422(self, client, monkeypatch, registry):
-        """Targeting beta without beta credentials is refused with a message naming the variable, and no job starts."""
-        monkeypatch.setattr("tools.portfolio_copy.routes.is_env_configured", lambda env: env == "live")
-        response = client.post(
-            "/api/portfolio_copy",
-            json={"profile": "faculty_awards", "env": "beta"},
-        )
-        assert response.status_code == 422
-        assert "CANVAS_BASE_URL_BETA" in response.json()["detail"]
-        assert registry.list_jobs() == []
-
     def test_valid_start_returns_job_id(self, client, monkeypatch, registry):
         """A valid request returns 202 with a job id; the snapshot swaps rows for row_count."""
         _stub_run(monkeypatch)
@@ -164,22 +128,21 @@ class TestStartRun:
         job_id = client.post("/api/portfolio_copy", json={"profile": "faculty_awards"}).json()["job_id"]
         wait_for_job(registry, job_id)
         assert seen["dry_run"] is True
-        assert seen["env"] == "live"
 
-    def test_execute_request_passes_dry_run_false_env_and_emails(self, client, monkeypatch, registry):
-        """An explicit execute request reaches the run with dry_run False, the chosen env and the emails."""
-        monkeypatch.setattr("tools.portfolio_copy.routes.is_env_configured", lambda env: True)
+    def test_execute_request_passes_dry_run_false_and_emails(self, client, monkeypatch, registry):
+        """An explicit execute request reaches the run with dry_run False and the emails; a stray env is ignored."""
         seen = {}
         _stub_run(monkeypatch, seen=seen)
         job_id = client.post("/api/portfolio_copy", json={
             "profile": "tenure_promotion", "dry_run": False, "env": "test", "emails": ["a@x.edu"],
         }).json()["job_id"]
         wait_for_job(registry, job_id)
-        assert (seen["dry_run"], seen["env"], seen["emails"]) == (False, "test", ["a@x.edu"])
+        assert (seen["dry_run"], seen["emails"]) == (False, ["a@x.edu"])
+        assert "env" not in seen
 
     def test_failed_run_shows_error_in_snapshot(self, client, monkeypatch, registry):
         """If the run raises, the job ends failed and the snapshot carries the message."""
-        async def boom(job, profile, dry_run, env, emails, *, canvas):
+        async def boom(job, profile, dry_run, emails, *, canvas, overwrite=False):
             """Fail immediately."""
             raise RuntimeError("Canvas unreachable")
 
@@ -239,6 +202,113 @@ class TestTargetAccount:
         assert response.status_code == 422
 
 
+class TestCodePrefix:
+    """The optional code_prefix override."""
+
+    _start = TestTargetAccount._start
+
+    def test_profiles_expose_default_code_prefix_and_suffix(self, client):
+        """Both profiles report their default P- prefix (the form pre-fills it) and their suffix."""
+        profiles = {p["key"]: p for p in client.get("/api/portfolio_copy/profiles").json()}
+        assert profiles["faculty_awards"]["default_code_prefix"] == "P-"
+        assert profiles["faculty_awards"]["code_suffix"] == ""
+        assert profiles["tenure_promotion"]["default_code_prefix"] == "P-"
+        assert profiles["tenure_promotion"]["code_suffix"] == "-R"
+
+    def test_tenure_promotion_prefix_keeps_r_suffix(self, client, monkeypatch):
+        """A Tenure & Promotion prefix swaps the P- and keeps the -R code and ' R' name suffixes."""
+        profile = self._start(client, monkeypatch, {
+            "profile": "tenure_promotion", "emails": ["a@x.edu"], "code_prefix": "TP-",
+        })
+        assert profile.code_transform("P-SMITH-PORT") == "TP-SMITH-PORT-R"
+        assert profile.name_transform("Smith Portfolio") == "Smith Portfolio R"
+
+    def test_tenure_promotion_without_prefix_keeps_p(self, client, monkeypatch):
+        """Without code_prefix, Tenure & Promotion keeps the P- and adds -R."""
+        profile = self._start(client, monkeypatch, {"profile": "tenure_promotion", "emails": ["a@x.edu"]})
+        assert profile.code_transform("P-SMITH-PORT") == "P-SMITH-PORT-R"
+
+    def test_code_prefix_overrides_default(self, client, monkeypatch):
+        """code_prefix changes the new course code for this run."""
+        profile = self._start(client, monkeypatch, {"profile": "faculty_awards", "code_prefix": "FA27-"})
+        assert profile.code_transform("P-SMITH-PORT") == "FA27-SMITH-PORT"
+        assert profile.name_transform("Smith Portfolio") == "Smith Portfolio"
+
+    def test_no_code_prefix_uses_default(self, client, monkeypatch):
+        """Without code_prefix the source code keeps its P- prefix."""
+        profile = self._start(client, monkeypatch, {"profile": "faculty_awards"})
+        assert profile.code_transform("P-SMITH-PORT") == "P-SMITH-PORT"
+
+    def test_override_does_not_change_the_shared_profile(self, client, monkeypatch):
+        """A prefix override applies to one run only."""
+        self._start(client, monkeypatch, {"profile": "faculty_awards", "code_prefix": "X-"})
+        from tools.portfolio_copy.profiles import FACULTY_AWARDS
+        assert FACULTY_AWARDS.code_transform("P-SMITH-PORT") == "P-SMITH-PORT"
+
+    def test_prefix_on_profile_without_default_returns_422(self, client, registry, monkeypatch):
+        """A profile with a fixed code format rejects a prefix, and no job starts."""
+        import dataclasses
+        from tools.portfolio_copy import profiles as profiles_mod
+        fixed = dataclasses.replace(profiles_mod.FACULTY_AWARDS, key="fixed", default_code_prefix=None)
+        monkeypatch.setitem(profiles_mod.PROFILES, "fixed", fixed)
+        response = client.post("/api/portfolio_copy", json={"profile": "fixed", "code_prefix": "X-"})
+        assert response.status_code == 422
+        assert "does not take a course code prefix" in response.json()["detail"]
+        assert registry.list_jobs() == []
+
+    @pytest.mark.parametrize("bad", ["", "FA 27-", "FA/27", "A" * 21])
+    def test_invalid_prefix_returns_422(self, client, bad):
+        """Empty, spaced, slashed and over-long prefixes are rejected."""
+        response = client.post("/api/portfolio_copy", json={"profile": "faculty_awards", "code_prefix": bad})
+        assert response.status_code == 422
+
+
+class TestOverwrite:
+    """The optional overwrite flag (Tenure & Promotion only)."""
+
+    def _seen(self, client, monkeypatch, registry, body):
+        """Start a run with the orchestrator stubbed and return what it received."""
+        seen = {}
+        _stub_run(monkeypatch, seen=seen)
+        response = client.post("/api/portfolio_copy", json=body)
+        assert response.status_code == 202
+        wait_for_job(registry, response.json()["job_id"])
+        return seen
+
+    def test_profiles_expose_overwrite_support(self, client):
+        """Only Tenure & Promotion offers overwrite (drives the form's checkbox)."""
+        profiles = {p["key"]: p for p in client.get("/api/portfolio_copy/profiles").json()}
+        assert profiles["tenure_promotion"]["supports_overwrite"] is True
+        assert profiles["faculty_awards"]["supports_overwrite"] is False
+
+    def test_overwrite_defaults_to_false(self, client, monkeypatch, registry):
+        """Leaving overwrite out runs without it."""
+        seen = self._seen(client, monkeypatch, registry, {"profile": "tenure_promotion", "emails": ["a@x.edu"]})
+        assert seen["overwrite"] is False
+
+    def test_overwrite_is_passed_to_the_run(self, client, monkeypatch, registry):
+        """overwrite: true reaches the run."""
+        seen = self._seen(client, monkeypatch, registry, {
+            "profile": "tenure_promotion", "emails": ["a@x.edu"], "overwrite": True,
+        })
+        assert seen["overwrite"] is True
+
+    def test_overwrite_on_faculty_awards_returns_422(self, client, registry):
+        """Faculty Awards doesn't support overwrite, so the request is rejected and no job starts."""
+        response = client.post("/api/portfolio_copy", json={"profile": "faculty_awards", "overwrite": True})
+        assert response.status_code == 422
+        assert "does not support overwrite" in response.json()["detail"]
+        assert registry.list_jobs() == []
+
+
+class TestNoEnvironmentChoice:
+    """Runs always use live Canvas: there is no /environments endpoint."""
+
+    def test_environments_endpoint_is_gone(self, client):
+        """GET /environments is not a route (it falls through to the job lookup: unknown job)."""
+        assert client.get("/api/portfolio_copy/environments").status_code == 404
+
+
 class TestEndToEndSafety:
     """The real orchestration behind the route, with Canvas faked."""
 
@@ -261,6 +331,32 @@ class TestEndToEndSafety:
             rows = c.get(f"/api/portfolio_copy/{job_id}/rows").json()
         assert methods and set(methods) == {"GET"}
         assert len(rows) == 4 and all(r["dest_id"] is None for r in rows)
+
+    def test_overwrite_dry_run_through_the_api_makes_no_canvas_writes(self, registry):
+        """A dry run with overwrite on lists the destination and reports matches, but only sends GETs."""
+        methods: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            """Answer the email search and the destination listing."""
+            methods.append(request.method)
+            if "search_term" in str(request.url):
+                return httpx.Response(200, json=[{"id": 1, "name": "A", "course_code": "P-A"}])
+            return httpx.Response(200, json=[{"id": 7, "name": "A R", "course_code": "P-A-R", "account_id": 368}])
+
+        canvas = CanvasClient(base_url="https://canvas.test", token="t",  # noqa: S106
+                              http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        app.dependency_overrides[get_job_registry] = lambda: registry
+        app.dependency_overrides[get_canvas] = lambda: canvas
+        with TestClient(app) as c:
+            job_id = c.post("/api/portfolio_copy", json={
+                "profile": "tenure_promotion", "emails": ["a@x.edu"], "overwrite": True,
+            }).json()["job_id"]
+            wait_for_job(registry, job_id)
+            rows = c.get(f"/api/portfolio_copy/{job_id}/rows").json()
+            summary = c.get(f"/api/portfolio_copy/{job_id}").json()["result"]["summary"]
+        assert methods and set(methods) == {"GET"}
+        assert rows[0]["deleted_ids"] == [7]
+        assert summary["overwrite"] is True and summary["old_courses_deleted"] == 1
 
 
 class TestCancel:
@@ -318,7 +414,8 @@ class TestRowsAndDownload:
     """GET /{job_id}/rows and GET /{job_id}/download."""
 
     _ROW = {"source_id": 101, "source_code": "P-SMITH-PORT", "dest_id": 999,
-            "success": True, "error": None, "email": "jsmith@x.edu", "username": "jsmith"}
+            "success": True, "error": None, "email": "jsmith@x.edu", "username": "jsmith",
+            "deleted_ids": [501, 502]}
 
     def test_rows_and_download_after_completion(self, client, monkeypatch, registry):
         """After success, /rows returns the rows and /download returns an xlsx."""
@@ -347,8 +444,8 @@ class TestRowsAndDownload:
         wb = load_workbook(io.BytesIO(response.content))
         assert wb.sheetnames == ["Portfolio Copy"]
         values = list(wb["Portfolio Copy"].iter_rows(values_only=True))
-        assert values[0] == ("email", "username", "source_id", "source_code", "dest_id", "success", "error")
-        assert values[1] == ("jsmith@x.edu", "jsmith", 101, "P-SMITH-PORT", 999, True, None)
+        assert values[0] == ("email", "username", "source_id", "source_code", "dest_id", "success", "error", "deleted_ids")
+        assert values[1] == ("jsmith@x.edu", "jsmith", 101, "P-SMITH-PORT", 999, True, None, "501, 502")
         assert values[2][3] == "P-ÁLVAREZ"
         assert values[2][5] is False and values[2][6] == "Canvas API error 403"
 

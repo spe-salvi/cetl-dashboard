@@ -59,8 +59,8 @@ async def run_publish_courses(
     term_name = request_data.get("term_name")
     action = Action(request_data["action"])
     modality = Modality(request_data.get("modality", Modality.ALL.value))
-    dry_run = request_data.get("dry_run", False)
-    concurrency = request_data.get("concurrency", DEFAULT_CONCURRENCY)
+    dry_run = request_data.get("dry_run", True)   # never write unless asked to
+    concurrency = DEFAULT_CONCURRENCY
     online_sis_pattern = request_data.get("online_sis_pattern") or DEFAULT_ONLINE_SIS_PATTERN
 
     svc = PublishCoursesService(canvas, account_id=account_id)

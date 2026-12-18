@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from tools.accommodations_audit.extensions import compare_to_everyone, extension_rows
-from tools.accommodations_audit.models.canvas import Course, QuizAssignment, StudentOverride
+from tools.accommodations_audit.extensions import (
+    compare_to_everyone, extension_rows, needs_sections, usual_dates,
+)
+from tools.accommodations_audit.models.canvas import (
+    Course, QuizAssignment, SectionOverride, StudentOverride,
+)
 from tools.accommodations_audit.repos.base import AccommodationType
 
 COURSE = Course(course_id=10, name="Ethics", course_code="PHL 212",
@@ -65,6 +69,24 @@ class TestQuizAssignmentParsing:
         assert o.student_ids == (42, 43)
         assert (o.due_at, o.unlock_at, o.lock_at) == ("2026-03-05T04:59:00Z", "2026-03-01T05:00:00Z", None)
         assert qa.override_student_ids == {42, 43}
+        [sec] = qa.section_overrides
+        assert (sec.section_id, sec.due_at) == (9, "2026-03-02T04:59:00Z")
+
+    def test_section_and_course_overrides_keep_their_dates(self):
+        """Section and course-wide overrides are kept with dates (inheriting absent ones); group ones aren't."""
+        qa = QuizAssignment.from_api(10, {
+            "id": 500, "quiz_id": 77, "name": "Q", "lock_at": "2026-03-09T04:59:00Z",
+            "overrides": [
+                {"id": 1, "course_section_id": "9", "due_at": "2026-03-02T04:59:00Z"},
+                {"id": 2, "course_id": 10, "due_at": "2026-03-03T04:59:00Z", "lock_at": None},
+                {"id": 3, "group_id": 4, "due_at": "2026-03-04T04:59:00Z"},
+            ],
+        })
+        assert qa.other_override_count == 3
+        assert qa.section_overrides == (
+            SectionOverride(1, 9, "2026-03-02T04:59:00Z", None, "2026-03-09T04:59:00Z"),
+            SectionOverride(2, None, "2026-03-03T04:59:00Z", None, None),
+        )
 
     def test_override_without_a_date_key_keeps_everyones_date(self):
         """Canvas leaves out a date the override doesn't change: the student keeps everyone's."""
@@ -99,13 +121,19 @@ class TestQuizAssignmentParsing:
 # compare_to_everyone
 # ---------------------------------------------------------------------------
 
-def _quiz(*, due="2026-03-01T04:59:00Z", lock="2026-03-02T04:59:00Z", only_visible=False, overrides=(), engine="classic", quiz_id=77, other=0):
-    """A quiz with everyone-dates and the given student overrides."""
+def _quiz(*, due="2026-03-01T04:59:00Z", lock="2026-03-02T04:59:00Z", only_visible=False, overrides=(), engine="classic", quiz_id=77, other=0, sections=()):
+    """A quiz with everyone-dates and the given student (and section) overrides."""
     return QuizAssignment(
         course_id=10, assignment_id=500, quiz_id=quiz_id, engine=engine, title="Midterm",
         due_at=due, unlock_at=None, lock_at=lock, only_visible_to_overrides=only_visible,
-        overrides=tuple(overrides), other_override_count=other,
+        overrides=tuple(overrides), other_override_count=other + len(sections),
+        section_overrides=tuple(sections),
     )
+
+
+def _section(section_id, *, due=None, lock=None):
+    """A section override (section_id None: course-wide) with the given dates."""
+    return SectionOverride(override_id=9, section_id=section_id, due_at=due, unlock_at=None, lock_at=lock)
 
 
 def _override(*students, due=None, lock=None, unlock=None):
@@ -181,7 +209,7 @@ class TestExtensionRows:
         assert (r.quiz_due_at, r.quiz_lock_at) == ("2026-03-01T04:59:00Z", "2026-03-02T04:59:00Z")
         assert r.details == {
             "due_at": "2026-03-05T04:59:00Z", "unlock_at": None, "lock_at": "2026-03-06T04:59:00Z",
-            "compared_to_everyone": "later",
+            "compared_to_everyone": "later", "compared_with": "everyone",
         }
 
     @pytest.mark.parametrize("override", [
@@ -230,6 +258,79 @@ class TestExtensionRows:
         assert row.course_name is None and row.course_id == 10
 
 
+
+# ---------------------------------------------------------------------------
+# Quizzes with dates set per section
+# ---------------------------------------------------------------------------
+
+SEC_A = _section(1, due="2026-03-01T04:59:00Z", lock="2026-03-02T04:59:00Z")
+SEC_B = _section(2, due="2026-03-08T04:59:00Z", lock="2026-03-09T04:59:00Z")
+
+
+class TestSectionDates:
+    """A student's override is compared with their own section's dates, not everyone's."""
+
+    def _rows(self, quiz, sections):
+        return extension_rows([quiz], course=COURSE, engines=["classic"], sections_by_student=sections)
+
+    def test_quiz_assigned_only_to_sections_is_reported(self):
+        """Not assigned to Everyone, but the student's section has dates: the extension shows."""
+        quiz = _quiz(only_visible=True, sections=[SEC_A, SEC_B], overrides=[
+            _override(42, due="2026-03-05T04:59:00Z", lock="2026-03-06T04:59:00Z")])
+        [row] = self._rows(quiz, {42: {1}})
+        assert row.details["compared_with"] == "section"
+        assert (row.quiz_due_at, row.quiz_lock_at) == (SEC_A.due_at, SEC_A.lock_at)
+
+    def test_same_override_is_not_an_extension_in_a_later_section(self):
+        """The same dates are earlier than section B's, so a section-B student isn't extended."""
+        quiz = _quiz(only_visible=True, sections=[SEC_A, SEC_B], overrides=[
+            _override(43, due="2026-03-05T04:59:00Z", lock="2026-03-06T04:59:00Z")])
+        assert self._rows(quiz, {43: {2}}) == []
+
+    def test_later_section_on_an_everyone_quiz_is_not_an_extension(self):
+        """Assigned to Everyone, but the student's section already gets these later dates."""
+        quiz = _quiz(sections=[SEC_B], overrides=[
+            _override(43, due=SEC_B.due_at, lock=SEC_B.lock_at)])
+        assert self._rows(quiz, {43: {2}}) == []
+        # Without section data the same student would wrongly look extended.
+        assert [r.user_id for r in self._rows(quiz, {})] == [43]
+
+    def test_student_outside_the_sections_gets_everyones_dates(self):
+        """On an Everyone quiz, a student in no section override is compared with everyone."""
+        quiz = _quiz(sections=[SEC_B], overrides=[_override(44, due="2026-03-05T04:59:00Z")])
+        [row] = self._rows(quiz, {44: {7}})
+        assert row.details["compared_with"] == "everyone"
+
+    def test_student_only_quiz_still_left_out(self):
+        """Hidden from Everyone and no section reaches the student: a split or make-up copy."""
+        quiz = _quiz(only_visible=True, sections=[SEC_A], overrides=[_override(45, due="2026-03-05T04:59:00Z")])
+        assert self._rows(quiz, {45: {2}}) == []
+
+    def test_two_sections_take_the_latest_dates(self):
+        """A student in both sections gets the more lenient dates, as in Canvas."""
+        quiz = _quiz(only_visible=True, sections=[SEC_A, SEC_B])
+        usual = usual_dates(quiz, {1, 2})
+        assert (usual.due_at, usual.lock_at, usual.source) == (SEC_B.due_at, SEC_B.lock_at, "section")
+
+    def test_a_section_with_no_close_date_wins(self):
+        """An unset until date is the most lenient of all."""
+        quiz = _quiz(only_visible=True, sections=[SEC_A, _section(2, due=SEC_A.due_at)])
+        assert usual_dates(quiz, {1, 2}).lock_at is None
+
+    def test_course_wide_override_counts_as_everyone(self):
+        """Newer "Assign to" can put Everyone in an override; students are compared with it."""
+        quiz = _quiz(only_visible=True, due=None, lock=None, sections=[_section(None, due=SEC_A.due_at)],
+                     overrides=[_override(46, due="2026-03-05T04:59:00Z")])
+        assert compare_to_everyone(quiz, quiz.overrides[0]) == "later"
+        [row] = self._rows(quiz, {})
+        assert row.details["compared_with"] == "everyone"
+
+    def test_needs_sections(self):
+        """Section data is only fetched when a quiz has section dates."""
+        assert needs_sections([_quiz(sections=[SEC_A])]) is True
+        assert needs_sections([_quiz(sections=[_section(None)]), _quiz()]) is False
+
+
 # ---------------------------------------------------------------------------
 # CanvasRepo.list_quiz_assignments
 # ---------------------------------------------------------------------------
@@ -256,3 +357,71 @@ async def test_repo_asks_canvas_for_everyones_own_dates():
     assert params["override_assignment_dates"] == "false"
     assert params["include[]"] == "overrides"
     assert qa.due_at == "2026-09-08T12:00:00Z"
+
+
+class _EnrollmentClient:
+    """Stands in for CanvasClient: returns a small course roster and counts calls."""
+
+    def __init__(self):
+        self.calls = 0
+
+    async def get_paginated_json(self, path, *, params=None):
+        self.calls += 1
+        return [
+            {"user_id": 1, "course_section_id": 11, "user": {"name": "Ann"}},
+            {"user_id": 1, "course_section_id": 12, "user": {"name": "Ann"}},
+            {"user_id": 2, "course_section_id": "11", "user": {"name": "Ben"}},
+            {"user_id": 3, "user": {"name": "No section"}},
+        ]
+
+
+async def test_repo_student_sections_share_the_roster_call():
+    """Sections come from the course enrollments, read once and shared with the roster."""
+    from tools.accommodations_audit.repos.canvas_repo import CanvasRepo
+
+    client = _EnrollmentClient()
+    repo = CanvasRepo(client, account_id=1)
+    assert await repo.list_student_sections(course_id=10) == {1: {11, 12}, 2: {11}}
+    assert set(await repo.list_course_students(course_id=10)) == {1, 2, 3}
+    assert client.calls == 1
+
+
+class _SlowEnrollmentClient(_EnrollmentClient):
+    """Like _EnrollmentClient, but each read takes a moment (and the first may fail)."""
+
+    def __init__(self, fail_first=False):
+        super().__init__()
+        self.fail_first = fail_first
+
+    async def get_paginated_json(self, path, *, params=None):
+        import asyncio
+        await asyncio.sleep(0.01)
+        if self.fail_first and self.calls == 0:
+            self.calls += 1
+            raise RuntimeError("500")
+        return await super().get_paginated_json(path, params=params)
+
+
+async def test_repo_roster_read_is_shared_by_concurrent_callers():
+    """Quizzes audited at the same time wait for one enrollments read rather than each sending one."""
+    import asyncio
+    from tools.accommodations_audit.repos.canvas_repo import CanvasRepo
+
+    client = _SlowEnrollmentClient()
+    repo = CanvasRepo(client, account_id=1)
+    rosters = await asyncio.gather(*(repo.list_course_students(course_id=10) for _ in range(4)))
+    assert all(set(r) == {1, 2, 3} for r in rosters)
+    assert client.calls == 1
+
+
+async def test_repo_failed_roster_read_is_retried_by_the_next_caller():
+    """A failed read isn't kept: the next caller asks again."""
+    import pytest
+    from tools.accommodations_audit.repos.canvas_repo import CanvasRepo
+
+    client = _SlowEnrollmentClient(fail_first=True)
+    repo = CanvasRepo(client, account_id=1)
+    with pytest.raises(RuntimeError):
+        await repo.list_course_students(course_id=10)
+    assert set(await repo.list_course_students(course_id=10)) == {1, 2, 3}
+    assert client.calls == 2

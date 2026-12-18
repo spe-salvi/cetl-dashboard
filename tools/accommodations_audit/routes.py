@@ -66,11 +66,29 @@ router = APIRouter(
 # ---------------------------------------------------------------------------
 
 def _validate_scope(request) -> None:
-    """422 unless at least one scope field is given, and a quiz comes with a course."""
+    """
+    422 unless at least one scope field is given, a quiz comes with a course,
+    and a course given by name comes with a term.
+
+    A course name is searched within one term (the same course code exists
+    in every semester), so without a term the job would fail only after it
+    had started.
+    """
     if not any(getattr(request, f) is not None for f in ("term", "course", "quiz", "user")):
         raise HTTPException(status_code=422, detail="Enter at least one scope field.")
     if request.quiz is not None and request.course is None:
         raise HTTPException(status_code=422, detail="Quiz requires a course.")
+    if request.course is not None and request.term is None and not _is_id(request.course):
+        raise HTTPException(status_code=422, detail="A course name needs a term. Enter the term, or the course's Canvas ID.")
+
+
+def _is_id(value: str) -> bool:
+    """True for a plain Canvas ID (what the job treats as an ID rather than a name)."""
+    try:
+        int(value)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 @router.post("", response_model=JobCreated, status_code=202)
@@ -358,7 +376,7 @@ async def reconcile_audit(
     if (job.result or {}).get("report_kind") == "extensions":
         raise HTTPException(
             status_code=409,
-            detail="The extensions report has no CAS report to compare against.",
+            detail="The extensions report has no Center for Student Success report to compare against.",
         )
 
     if gold_standard_file is not None and gold_standard_file.filename:
@@ -491,8 +509,12 @@ def extensions_sheet_rows(rows: list[dict]) -> list[dict]:
             "Student due": d.get("due_at") if is_ext else None,
             "Student available from": d.get("unlock_at") if is_ext else None,
             "Student available until": d.get("lock_at") if is_ext else None,
-            "Everyone due": r.get("quiz_due_at"),
-            "Everyone available until": r.get("quiz_lock_at"),
+            "Usual dates from": (
+                ("Their section" if d.get("compared_with") == "section" else "Everyone")
+                if is_ext else None
+            ),
+            "Usual due": r.get("quiz_due_at"),
+            "Usual available until": r.get("quiz_lock_at"),
             "Canvas course ID": r.get("course_id"),
             "Canvas quiz ID": r.get("quiz_id"),
         })

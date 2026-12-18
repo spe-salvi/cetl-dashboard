@@ -17,7 +17,6 @@ class AuditRequest(BaseModel):
                      "SIS ID on a secondary pseudonym the account-level list misses. "
                      "Slower (one extra call per candidate) but more thorough.",
     )
-    concurrency: int = Field(20, ge=1, le=50, description="Concurrent login lookups when verify_logins is set.")
 
 
 class JobCreated(BaseModel):

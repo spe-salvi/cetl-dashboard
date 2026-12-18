@@ -218,8 +218,9 @@ class TestRequestHandling:
         await job._task
         assert "/api/v1/accounts/1/courses/sis_course_id:A" in paths
 
-    async def test_concurrency_limits_courses_in_flight(self):
+    async def test_concurrency_limits_courses_in_flight(self, monkeypatch):
         """With concurrency=1, no two courses are being looked up at the same time."""
+        monkeypatch.setattr("tools.canvas_string_search.orchestration.DEFAULT_CONCURRENCY", 1)
         in_flight = 0
         peak = 0
 
@@ -234,7 +235,7 @@ class TestRequestHandling:
             return httpx.Response(200, json=[])
 
         canvas = _canvas_with_handler(handler)
-        job = _submit(canvas, _string_request("A", "B", "C", concurrency=1))
+        job = _submit(canvas, _string_request("A", "B", "C"))
         await job._task
         assert peak == 1
 

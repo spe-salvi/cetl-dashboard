@@ -2,7 +2,9 @@
 Dashboard-wide cache administration endpoints.
 
 - ``GET  /api/cache/stats`` — hit/miss counters and per-namespace totals
-- ``POST /api/cache/invalidate/{namespace}`` — soft-invalidate a namespace
+- ``POST /api/cache/invalidate/{namespace}`` — soft-invalidate a namespace.
+  Admins only once permissions are enforced (``api.permissions``), since it
+  affects every tool for everyone; the stats stay open to all.
 
 The cache is shared across all tools, so these endpoints are shell-level
 rather than tool-level. A single "invalidate courses" call clears the
@@ -14,6 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from api.dependencies import get_cache
+from api.permissions import require_admin_if_enforced
 from elearning_shared.cache import SqliteCache
 
 router = APIRouter(prefix="/api/cache", tags=["cache"])
@@ -29,7 +32,7 @@ async def get_stats(cache: SqliteCache = Depends(get_cache)) -> dict:
     }
 
 
-@router.post("/invalidate/{namespace}")
+@router.post("/invalidate/{namespace}", dependencies=[Depends(require_admin_if_enforced)])
 async def invalidate_namespace(
     namespace: str,
     cache: SqliteCache = Depends(get_cache),

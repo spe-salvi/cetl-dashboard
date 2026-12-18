@@ -107,20 +107,50 @@ def match_page(data: dict[str, Any]) -> RespondusItem | None:
     return None
 
 
-def match_file(data: dict[str, Any]) -> RespondusItem | None:
-    """Files are pre-filtered server-side by search_term='Quick Start' or 'QuickStart'."""
-    filename = data.get("filename") or ""
-    for keyword in ("Guide Classic", "Guide-"):  # only these two apply to files
-        if keyword in filename:
-            return RespondusItem(
-                item_name=KEYWORD_TO_NAME[keyword],
-                item_type="File",
-                item_id=data.get("id"),
-                # Canvas's file API reports `hidden`, not `published` —
-                # visible-to-students means not hidden.
-                item_pub=not data.get("hidden", True),
-            )
+# Respondus's own name for the Classic Quizzes student guide, as it sits in
+# CETL's source course and most sections: "RLDB-QuickStartGuide-Instructure-
+# Student (1).pdf". It contains "Guide-" too, so it is checked first.
+CLASSIC_GUIDE_FILE_MARKER = "Instructure-Student"
+
+
+# Respondus's instructor guides ("RLDB-QuickStartGuide-Instructor-
+# CanvasNewQuizzes.pdf") aren't the student guides; the Update must never
+# delete one. Not to be confused with "Instructure", Canvas's maker.
+INSTRUCTOR_GUIDE_MARKER = "Instructor"
+
+
+def guide_name(name: str) -> str | None:
+    """The standard (student) guide a file or module-item name stands for, or None."""
+    if INSTRUCTOR_GUIDE_MARKER in name:
+        return None
+    if "Guide Classic" in name or CLASSIC_GUIDE_FILE_MARKER in name:
+        return ITEM_GUIDE_CLASSIC
+    if "Guide-" in name:
+        return ITEM_GUIDE_NEW
     return None
+
+
+def match_file(data: dict[str, Any]) -> RespondusItem | None:
+    """
+    Files are pre-filtered server-side by search_term='Quick Start' or 'QuickStart'.
+
+    The Classic guide's Respondus file name ("…QuickStartGuide-Instructure-
+    Student…") was read as the New Quizzes guide by the reference's
+    "Guide-" rule whenever it wasn't in a module (whose title corrects the
+    name); it is now recognised as the Classic guide.
+    """
+    name = f"{data.get('filename') or ''} {data.get('display_name') or ''}"
+    item_name = guide_name(name)
+    if item_name is None:
+        return None
+    return RespondusItem(
+        item_name=item_name,
+        item_type="File",
+        item_id=data.get("id"),
+        # Canvas's file API reports `hidden`, not `published` —
+        # visible-to-students means not hidden.
+        item_pub=not data.get("hidden", True),
+    )
 
 
 def match_link(module_item: dict[str, Any]) -> RespondusItem | None:
@@ -182,19 +212,34 @@ def apply_module_membership(item: RespondusItem, modules: list[dict[str, Any]]) 
     behavior, including its title-based rename-on-match (an item found
     via one search that turns out to also appear as a module item with a
     more specific matching title gets its name corrected).
+
+    An item in several modules counts the first published one: an item
+    kept in an unpublished instructor-only module and also placed in a
+    published one is where students can reach it. (The reference took
+    the first module whatever its state.)
     """
     if item.item_id is None:
         # str(None) == "None" would otherwise "match" any module item with no
         # content_id (sub-headers, for example).
         return
+    found: tuple[dict, dict] | None = None
     for module in modules:
         for module_item in module.get("items") or []:
             content_id = module_item.get("content_id")
             item_ref_id = module_item.get("id")
             if str(content_id) == str(item.item_id) or str(item_ref_id) == str(item.item_id):
-                for keyword, name in KEYWORD_TO_NAME.items():
-                    if keyword in (module_item.get("title") or ""):
-                        item.item_name = name
-                item.in_mod = True
-                item.mod_pub = bool(module.get("published"))
-                return
+                if found is None or (module.get("published") and not found[0].get("published")):
+                    found = (module, module_item)
+                break
+    if found is None:
+        return
+    module, module_item = found
+    # A quiz's engine is known from where Canvas lists it, so its name stays:
+    # a New Quiz titled "Test out Respondus Classic Quizzes" is still the New
+    # Quizzes practice quiz (HST-105-OL-A, 2026).
+    if item.item_type not in ("Classic Quiz", "New Quiz"):
+        for keyword, name in KEYWORD_TO_NAME.items():
+            if keyword in (module_item.get("title") or ""):
+                item.item_name = name
+    item.in_mod = True
+    item.mod_pub = bool(module.get("published"))

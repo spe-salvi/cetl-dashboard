@@ -17,11 +17,12 @@ stream progress to the browser; results download as Excel/CSV/ZIP files.
 
 Run the whole dashboard with no Canvas account. Demo mode answers every
 Canvas call from a built-in fake university (about 200 made-up people and
-120 courses across five terms), so 18 of the 20 tools run end to end:
+120 courses across five terms), so 17 of the 20 tools run end to end:
 reports fill with plausible results, and the tools that write to Canvas
 change the fake instead. A restart resets it. Gradebook Export and Teacher
-Activity Report need a real browser login to Canvas and explain that on their
-pages. See [Demo mode](#demo-mode) for how it works.
+Activity Report need a real browser login to Canvas, and Catechism Assessment
+needs blueprint courses the fake doesn't model yet; each explains that on its
+page. See [Demo mode](#demo-mode) for how it works.
 
     git clone https://github.com/spe-salvi/cetl-dashboard.git
     cd cetl-dashboard
@@ -57,7 +58,7 @@ LPI Management's three files). (macOS/Linux: `DEMO_MODE=1 PYTHONPATH=shared
   sign in with a headless Chromium (Playwright), including TOTP MFA.
 - **Safe writes.** Tools that change Canvas have dry runs, previews and
   rollback files.
-- **Tested.** About 2,700 backend tests (pytest) and 700 frontend tests
+- **Tested.** About 3,100 backend tests (pytest) and 800 frontend tests
   (Vitest + Testing Library), all against fake Canvas data. Demo mode has
   its own end-to-end tests that run every tool against the fake Canvas.
 - **Deployed with scripts.** `deploy/` installs the app as a Windows service
@@ -132,10 +133,11 @@ that names the variable).
 | `CANVAS_ACCOUNT_ID` | Tools that list a term's courses (the account they search, usually the root account, `1`) |
 | `CANVAS_BACKDOOR_URL`, `CANVAS_ADMIN_USERNAME`, `CANVAS_ADMIN_PASSWORD`, `CANVAS_ADMIN_TOTP_SECRET` | Tools that log in to Canvas as a browser: Accommodations Audit (New Quizzes), Gradebook Export, Teacher Activity Report. The TOTP secret is only needed if that admin account has MFA |
 | `CANVAS_ENV` + `CANVAS_BASE_URL_<TIER>` / `CANVAS_TOKEN_<TIER>` | Optional. `CANVAS_ENV=test`, `beta` or `prod` makes the whole dashboard use that tier's URL/token pair instead of the plain pair |
-| `CANVAS_BASE_URL_BETA`, `CANVAS_TOKEN_BETA` (and `_TEST`) | Tools with a per-run Live/Beta choice on their form (see their READMEs) |
 | `CETL_DATA_DIR` | Optional but recommended. One folder for the cache, logs, tool data and temp files, kept outside the code (e.g. `C:\cetl-dashboard-data`), so OneDrive doesn't sync them. Unset, they go in the repo folder |
 | `CETL_ENV_FILE` | Optional. Path to a `.env` kept somewhere else (the server uses this) |
-| `CACHE_PATH`, `LOG_DIR` | Optional per-item overrides of `CETL_DATA_DIR`. Normally leave unset |
+| `DASHBOARD_ADMINS` | Who can always open the **Permissions** page, e.g. `EXAMPLE\jdoe;EXAMPLE\asmith` (sign-in names as the Activity page shows them; commas or semicolons between). Read at startup: restart the service after changing it. Unset, nobody can manage permissions |
+| `DASHBOARD_AD_GROUP` | The AD group IIS lets in (same as `setup-iis.ps1 -AllowedGroup`), e.g. `EXAMPLE\Dashboard Users`. Lets the Permissions and Activity pages show display names and offer the group's members (read on the server with ADSI, no password; see DEPLOYMENT.md, "Permissions"). Unset, sign-in names only |
+| `CACHE_PATH`, `ACTIVITY_DB_PATH`, `PERMISSIONS_PATH`, `LOG_DIR` | Optional per-item overrides of `CETL_DATA_DIR`. Normally leave unset |
 
 Tool-specific variables (default terms, worker counts, search lists, ...) are
 listed in each tool's README; all of them have working defaults.
@@ -207,14 +209,17 @@ Canvas instead of a real one. It needs no token and makes no network calls.
   used, and moves all data to `.demo-data/`. `CanvasClient` and the app's
   shared `httpx` client get an `httpx.MockTransport` that routes every
   request to the fake. `api/main.py` turns away runs of the tools that
-  need a real browser login and serves `/api/demo` for the banner. The
+  can't run in the demo and serves `/api/demo` for the banner. The
   Accommodations Audit reads New Quiz extra time from the fake instead of
   the New Quiz LTI service (`DemoParticipantSource`).
-- **Writes:** Publish Courses, Delete Inactive Enrollments, the portfolio
-  tools and Upload Blank Submissions change the fake in memory. Restarting
-  the backend starts over (the demo cache is cleared at startup).
+- **Writes:** Publish Courses, Delete Inactive Enrollments, and the portfolio
+  tools change the fake in memory. Restarting the backend starts over (the
+  demo cache is cleared at startup).
 - **Not in the demo:** Gradebook Export and Teacher Activity Report (they
-  scrape Canvas's web pages through a signed-in browser).
+  scrape Canvas's web pages through a signed-in browser), and Catechism
+  Assessment (it works on blueprint courses and their sync history, which the
+  fake doesn't model yet). Respondus Settings runs its Audit but not its
+  Update, which copies from a source course the fake doesn't have.
 - **Tests:** `tests/api/test_demo_mode.py` runs every tool end to end in
   demo mode. Everywhere else the test suite forces demo mode off.
 
@@ -247,9 +252,9 @@ There is no automatic testing on GitLab, and once the server's automatic updates
 on, merging into `main` deploys within minutes (`DEPLOYMENT.md`, "Updating"):
 **run all three before merging.**
 
-    .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider    # backend (about 2,700 tests)
+    .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider    # backend (about 3,100 tests)
     cd frontend
-    npm test                                                       # frontend (about 700 tests)
+    npm test                                                       # frontend (about 800 tests)
     npm run build                                                  # the production build must succeed
 
 No `PYTHONPATH` is needed for pytest (`pyproject.toml` sets it). Tests never
@@ -282,9 +287,10 @@ Every tool has its code in `tools/<folder>/`, its page in
 
 | Tool | Folder | What it does | Writes to Canvas | Browser login |
 | --- | --- | --- | --- | --- |
-| [Accommodations Audit](tools/accommodations_audit/README.md) | `accommodations_audit` | Two reports: checks Canvas quizzes against the Center for Academic Success approved-accommodations report (extra time, split tests, spell check), and a stand-alone list of students with later quiz dates or additional attempts | No | Yes (New Quiz extra time and attempts) |
+| [Accommodations Audit](tools/accommodations_audit/README.md) | `accommodations_audit` | Two reports: checks Canvas quizzes against the Center for Student Success approved-accommodations report (extra time, split tests, spell check), and a stand-alone list of students with later quiz dates or additional attempts | No | Yes (New Quiz extra time and attempts) |
 | [Canvas String Search](tools/canvas_string_search/README.md) | `canvas_string_search` | Finds every place a piece of text (e.g. an outdated link) appears in one or more courses | No | No |
 | [Canvas Tab Auditor](tools/canvas_tab_auditor/README.md) | `canvas_tab_auditor` | Lists which courses in given terms have a tool or tab in their course navigation | No | No |
+| [Catechism Assessment](tools/catechism_assessment/README.md) | `catechism_assessment` | Review: checks a term's CCC Assessment exams against the dates entered (Main campus & online, and Gaming): each THE-101/110/115 blueprint's dates, locks, sync and associations, and each section's clean-up after the sync. Update: sets the blueprints' exam dates, the associations, syncs, and cleans up the sections | Yes (Update) | No |
 | [Course Content Downloader](tools/download_course_content/README.md) | `download_course_content` | Exports every course in a term as Common Cartridge (.imscc) and packs them into one encrypted ZIP | No | No |
 | [Delete Inactive Enrollments](tools/delete_inactive/README.md) | `delete_inactive` | **Permanently deletes** inactive enrollments for a term, with a dry run and a SIS rollback CSV. Its optional cutoff date replaces the old `delete_inactive_late` tool | **Yes** | No |
 | [GK Student Activity](tools/gk_student_activity/README.md) | `gk_student_activity` | Lists students in a spring term's GK Chesterton dual-enrollment (`-GK`) courses who have never opened their course, with parent emails from a Slate export | No | No |
@@ -297,10 +303,9 @@ Every tool has its code in `tools/<folder>/`, its page in
 | [Portfolio Provisioning](tools/portfolio_provisioning/README.md) | `portfolio_provisioning` | Creates the faculty portfolio course for new hires (single or Excel batch) | **Yes** | No |
 | [Publish Courses](tools/publish_courses/README.md) | `publish_courses` | Bulk publishes or unpublishes a term's courses, with a dry-run preview | **Yes** | No |
 | [ReadyGo Feed](tools/readygo_feed/README.md) | `readygo_feed` | Builds the per-segment course-feed CSVs uploaded to ReadyGo each term | No | No |
-| [Respondus Settings Audit](tools/respondus_settings/README.md) | `respondus_settings` | Checks each course in given terms has the materials and settings LockDown Browser needs | No | No |
+| [Respondus Settings Audit](tools/respondus_settings/README.md) | `respondus_settings` | Audit: checks each course in given terms has the materials and settings LockDown Browser needs. Update: for courses with Respondus exams, turns the LockDown Browser tab on and sets up the "Respondus Lockdown Browser" module (links, guides and practice quizzes copied from E-Learning File Sharing, publishing) | Yes (Update) | No |
 | [Teacher Activity Report](tools/teacher_activity_report/README.md) | `teacher_activity_report` | Per-student teacher-activity spreadsheet for a term's online sections (scrapes Canvas's teacher-activity page) | No | Yes |
 | [TII Clarity Courses](tools/tii_clarity_courses/README.md) | `tii_clarity_courses` | Finds assignments using Turnitin Clarity across terms and exports the Clarity feed file | No | No |
-| [Upload Blank Submissions](tools/upload_blanks/README.md) | `upload_blanks` | Submits a blank PDF on behalf of every active student who hasn't submitted an assignment | **Yes** | No |
 | [Users Without SIS ID](tools/users_without_sis_id/README.md) | `users_without_sis_id` | Lists every Canvas user under an account who has no SIS ID | No | No |
 
 Not in the dashboard: `respondus_seats` (Respondus seat count) was removed on
@@ -325,7 +330,7 @@ they are backed up with the server and never committed to git.
 
 | What | Tool and where on its page | When to refresh |
 | --- | --- | --- |
-| CAS approved-accommodations report (.xlsx) | Accommodations Audit, the report upload | Whenever the Center for Academic Success issues a new report. Every audit compares against the stored copy, so check it is the current one before each term's audit |
+| Center for Student Success approved-accommodations report (.xlsx) | Accommodations Audit, the report upload | Whenever the Center for Student Success issues a new report. Every audit compares against the stored copy, so check it is the current one before each term's audit |
 | Section Master export | LPI Management, **Stored files** | Each term, as soon as the new export is produced (the run can also take a one-off override) |
 | Online Natural Science Core list | LPI Management, **Stored files** | When the list of core courses changes |
 | Historical evaluation CSVs (one per past term) | LPI Management, **Stored files** | After each term's evaluation list is final, add that term's CSV. Uploading a file with the same name replaces that term |
@@ -374,8 +379,9 @@ they are backed up with the server and never committed to git.
   see [Recurring updates](#recurring-updates).
 - **Add a tool:** see [Adding a tool](#adding-a-tool).
 - **Remove a tool:** delete `tools/<tool>/`, `frontend/src/tools/<tool>/` and
-  `tests/api/test_<tool>_routes.py`; remove its lines from `api/main.py` and the `TOOLS`
-  list in `frontend/src/App.jsx`; lower the tool count in `frontend/src/App.test.jsx`;
+  `tests/api/test_<tool>_routes.py`; remove its import and `TOOL_ROUTERS` entry from `api/main.py`, the `TOOLS`
+  list in `frontend/src/App.jsx` and `TOOL_INFO` in `frontend/src/toolCatalog.js`; lower
+  the tool count in `frontend/src/App.test.jsx`;
   take it out of the table above and out of `ROADMAP.md`, and add a line to the
   "Not in the dashboard" note.
 
@@ -455,8 +461,23 @@ made on the beta/test Canvas instance.
 
 Follow `CONVENTIONS.md` ("Tool structure", "Router pattern", "Definition of
 done"): create `tools/<tool_name>/` (with its own `__init__.py`), mount its
-router in `api/main.py`, add its page to the `TOOLS` list in
-`frontend/src/App.jsx` (kept in alphabetical order by label), raise the tool
-count in `frontend/src/App.test.jsx`, write its README (same sections as the
-others), and add it to the table above. Copying the closest existing tool is
-the fastest start.
+router in `api/main.py` (an import plus an entry in `TOOL_ROUTERS`, which also puts it
+behind its permission check and on the Permissions page), add its page to the `TOOLS` list in
+`frontend/src/App.jsx` (kept in alphabetical order by label), give it its
+Tool Guide text in `frontend/src/toolCatalog.js` (mark a tool that changes
+Canvas with `changesCanvas: true`), put it in a role in `DEFAULT_ROLES` in
+`api/permissions.py` for new installs (on the live dashboard, pick its role on
+the **Permissions** page; until then it shows under "Other tools"), raise the tool count in
+`frontend/src/App.test.jsx`, write its README (same sections as the others),
+and add it to the table above. Copying the closest existing tool is the
+fastest start.
+
+A new tool's actions show up on the **Activity** page (`/activity`) without any
+code in the tool: the API records every POST/PUT/PATCH/DELETE and download
+under `/api/<tool_name>/`, and how each job ended (`api/activity.py`).
+
+The sidebar, the home page and the dashboard's **Tool Guide** page (`/guide`)
+group the tools by the roles on the **Permissions** page (each tool is in at
+most one role; `/api/me` sends them), with the Canvas-changing tools in their
+own group. Move a tool to another role or rename a role there; reword a
+tool's description in `toolCatalog.js`.

@@ -34,10 +34,12 @@ async def fetch_and_filter(canvas: CanvasClient, course: dict) -> list[dict]:
     Clarity (Writing or Standard) external-tool assignments found.
 
     Each row: {"assignment_id", "course_id" (SIS), "assignment_name",
-    "clarity_type"}.
+    "clarity_type", "course_url", "assignment_url"}. The URLs point at the
+    Canvas instance ``canvas`` talks to.
     """
     course_id = course.get("id")
     sis_course_id = course.get("sis_course_id")
+    course_url = f"{canvas.base_url}/courses/{course_id}"
     rows: list[dict] = []
 
     assignments = await canvas.get_paginated_json(
@@ -59,6 +61,8 @@ async def fetch_and_filter(canvas: CanvasClient, course: dict) -> list[dict]:
                     "Writing Clarity" if url == WRITING_CLARITY_URL
                     else "Standard Clarity"
                 ),
+                "course_url": course_url,
+                "assignment_url": f"{course_url}/assignments/{assignment.get('id')}",
             })
 
     return rows

@@ -20,7 +20,6 @@ export default function GkActivityForm({ onSubmit, onAbort, disabled, running })
   const [useTermName, setUseTermName] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
-  const [concurrency, setConcurrency] = useState(20)
   const [error, setError] = useState('')
 
   /** Checks the inputs, builds the POST body (only sending fields the user filled in), and submits. */
@@ -39,13 +38,9 @@ export default function GkActivityForm({ onSubmit, onAbort, disabled, running })
       setError('Term ID must be a whole number.')
       return
     }
-    if (concurrency < 1 || concurrency > 50) {
-      setError('Concurrency must be between 1 and 50.')
-      return
-    }
     setError('')
 
-    const payload = { concurrency: Number(concurrency) }
+    const payload = {}
     if (useTermName) payload.term_name = termName.trim()
     else payload.term_id = Number(termId)
     if (searchTerm.trim()) payload.search_term = searchTerm.trim()
@@ -114,20 +109,6 @@ export default function GkActivityForm({ onSubmit, onAbort, disabled, running })
             <p className={styles.hint}>
               Text in the SIS course ID that marks a GK Chesterton course.
             </p>
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-            <input
-              id="concurrency"
-              className={styles.input}
-              type="number"
-              min={1}
-              max={50}
-              value={concurrency}
-              onChange={e => setConcurrency(e.target.value)}
-              disabled={disabled}
-            />
           </div>
         </>
       )}

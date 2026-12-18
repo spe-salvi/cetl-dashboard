@@ -324,9 +324,12 @@ class Participant:
         course roster. Until then, don't treat ``user_id`` as a Canvas ID.
 
     Session handling:
-        Each participant may have zero or more ``participant_sessions``.
-        Students are expected to have at most one session per quiz.
-        The first session is captured right now for simplicity.
+        Each participant may have zero or more ``participant_sessions``:
+        a student who used more than one attempt has one per attempt.
+        ``sessions`` keeps every (participant session, quiz session) pair,
+        because the Canvas submission names the *latest* one, which is
+        often not the first. ``participant_session_id`` /
+        ``quiz_session_id`` are the first pair, kept for older callers.
     """
 
     course_id: int
@@ -343,6 +346,7 @@ class Participant:
     participant_session_id: Optional[str]
     quiz_session_id: Optional[str]
     full_name: Optional[str] = None
+    sessions: tuple[tuple[Optional[str], Optional[str]], ...] = ()
 
     @property
     def key(self) -> tuple[int, int, int]:
@@ -351,8 +355,13 @@ class Participant:
 
     @property
     def session_key(self) -> tuple[Optional[str], Optional[str]]:
-        """Composite key for matching participants to submissions by session."""
+        """Composite key for matching participants to submissions by session (the first session)."""
         return (self.participant_session_id, self.quiz_session_id)
+
+    @property
+    def session_keys(self) -> tuple[tuple[Optional[str], Optional[str]], ...]:
+        """Every session's composite key (just the first, for participants built without ``sessions``)."""
+        return self.sessions or (self.session_key,)
 
     @classmethod
     def from_api(
@@ -379,9 +388,13 @@ class Participant:
         enrollment = data.get("enrollment", {})
         sessions = data.get("participant_sessions", [])
 
-        # Students are expected to have at most one session per quiz.
-        # Extra time is an enrollment-level accommodation, not session-specific.
+        # One session per attempt. Extra time is an enrollment-level
+        # accommodation, not session-specific.
         first_session = sessions[0] if sessions else {}
+        session_pairs = tuple(
+            (str(s.get("id") or None), str(s.get("quiz_api_quiz_session_id") or None))
+            for s in sessions if isinstance(s, dict)
+        )
 
         return cls(
             course_id=int(course_id),
@@ -397,6 +410,7 @@ class Participant:
             participant_session_id=str(first_session.get("id") or None),
             quiz_session_id=str(first_session.get("quiz_api_quiz_session_id") or None),
             full_name=((data.get("user") or {}).get("full_name") or None),
+            sessions=session_pairs,
         )
 
     @classmethod
@@ -700,14 +714,32 @@ class StudentOverride:
     """
     One "Assign to" override that names individual students.
 
-    Section and group overrides are left out when parsing: they are not
-    about one student, so they are neither an extension nor a split test.
-    Dates are Canvas ISO strings (or None when the override leaves that
+    Section and course-wide overrides are kept separately, as
+    ``SectionOverride``; group overrides are only counted. Dates are Canvas ISO strings (or None when the override leaves that
     date unset).
     """
 
     override_id: int | None
     student_ids: tuple[int, ...]
+    due_at: str | None
+    unlock_at: str | None
+    lock_at: str | None
+
+
+@dataclass(slots=True, frozen=True)
+class SectionOverride:
+    """
+    One "Assign to" override for a whole section, or for the whole course.
+
+    ``section_id`` is the Canvas course section ID, or None for a
+    course-wide override (Canvas's newer "Assign to" can put Everyone in an
+    override rather than on the assignment). These are the dates a student
+    gets when they have no individual override, so the extensions report
+    compares individual overrides with them.
+    """
+
+    override_id: int | None
+    section_id: int | None
     due_at: str | None
     unlock_at: str | None
     lock_at: str | None
@@ -732,6 +764,7 @@ class QuizAssignment:
 
     ``only_visible_to_overrides`` is True when the quiz isn't assigned to
     "Everyone": only the people/sections in its overrides can see it.
+    ``section_overrides`` holds the dates set per section (or course-wide).
     """
 
     course_id: int
@@ -744,9 +777,12 @@ class QuizAssignment:
     lock_at: str | None
     only_visible_to_overrides: bool
     overrides: tuple[StudentOverride, ...]
-    # Section / group / course overrides, counted but not kept: they mean
-    # the quiz reaches more than the students named in ``overrides``.
+    # Section / group / course overrides, counted: they mean the quiz
+    # reaches more than the students named in ``overrides``.
     other_override_count: int = 0
+    # The section and course-wide ones among them, with their dates. Group
+    # overrides are only counted.
+    section_overrides: tuple[SectionOverride, ...] = ()
 
     @property
     def override_student_ids(self) -> frozenset[int]:
@@ -798,6 +834,7 @@ class QuizAssignment:
             return base[key]
 
         overrides: list[StudentOverride] = []
+        sections: list[SectionOverride] = []
         other = 0
         for raw in data.get("overrides") or []:
             ids = tuple(
@@ -806,6 +843,15 @@ class QuizAssignment:
             )
             if not ids:
                 other += 1  # section / group / course override
+                section_id = parse_int(raw.get("course_section_id"))
+                if section_id is not None or raw.get("course_id") is not None:
+                    sections.append(SectionOverride(
+                        override_id=parse_int(raw.get("id")),
+                        section_id=section_id,
+                        due_at=override_date(raw, "due_at"),
+                        unlock_at=override_date(raw, "unlock_at"),
+                        lock_at=override_date(raw, "lock_at"),
+                    ))
                 continue
             overrides.append(StudentOverride(
                 override_id=parse_int(raw.get("id")),
@@ -827,6 +873,7 @@ class QuizAssignment:
             only_visible_to_overrides=bool(data.get("only_visible_to_overrides")),
             overrides=tuple(overrides),
             other_override_count=other,
+            section_overrides=tuple(sections),
         )
 
     @classmethod

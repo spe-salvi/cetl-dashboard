@@ -34,7 +34,7 @@
   font-family: var(--font-display);
   font-size: 1.125rem;
   color: var(--cream);
-  font-weight: 400;
+  font-weight: 600;
   letter-spacing: 0.01em;
 }
 
@@ -80,7 +80,7 @@
 /* ─── Audit layout ───────────────────────────────────────────────────── */
 .auditLayout {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
 }
@@ -116,7 +116,7 @@
 .cardTitle {
   font-family: var(--font-display);
   font-size: 1.0625rem;
-  font-weight: 400;
+  font-weight: 600;
   color: var(--navy);
 }
 

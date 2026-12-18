@@ -1,7 +1,7 @@
 import PortfolioCopyForm from './PortfolioCopyForm.jsx'
 import ProgressView from './ProgressView.jsx'
 import ResultsTable from './ResultsTable.jsx'
-import { useProfilesAndConfig, usePortfolioCopy, JOB_STATE } from './usePortfolioCopy.js'
+import { useProfiles, usePortfolioCopy, JOB_STATE } from './usePortfolioCopy.js'
 import styles from './PortfolioCopyPage.module.css'
 
 /**
@@ -9,7 +9,7 @@ import styles from './PortfolioCopyPage.module.css'
  * on the left, the results table on the right once a run completes.
  */
 export default function PortfolioCopyPage() {
-  const { profiles, betaConfigured, testConfigured } = useProfilesAndConfig()
+  const { profiles } = useProfiles()
   const run = usePortfolioCopy()
 
   const isRunning = run.state === JOB_STATE.RUNNING
@@ -24,8 +24,8 @@ export default function PortfolioCopyPage() {
         <h2 className={styles.pageTitle}>Portfolio Copy</h2>
         <p className={styles.pageDesc}>
           Copies EXISTING faculty portfolio courses into a review sub-account: Faculty
-          Awards (scans configured department sub-accounts, "FA-" code prefix) or
-          Tenure &amp; Promotion (looks up portfolios by email, "-R" code suffix).
+          Awards (scans configured department sub-accounts, keeps "P-" or a custom code prefix) or
+          Tenure &amp; Promotion (looks up portfolios by email, keeps "P-" or a custom prefix, "-R" code suffix).
           Distinct from Portfolio Provisioning, which creates the original course.
         </p>
       </header>
@@ -36,8 +36,6 @@ export default function PortfolioCopyPage() {
             <h3 className={styles.cardTitle}>Run</h3>
             <PortfolioCopyForm
               profiles={profiles}
-              betaConfigured={betaConfigured}
-              testConfigured={testConfigured}
               onSubmit={(payload, setFormError) => run.startRun(payload, setFormError)}
               onAbort={run.abortRun}
               disabled={isRunning}
@@ -63,6 +61,7 @@ export default function PortfolioCopyPage() {
             <ResultsTable
               rows={run.rows}
               isSearchMode={isSearchMode}
+              overwrite={Boolean(run.summary?.overwrite)}
               downloadUrl={run.downloadUrl}
               onReset={run.reset}
             />

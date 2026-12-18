@@ -177,18 +177,12 @@ class TestPostValidation:
         response = client.post(API, json={"term_key": "orgs", "dry_run": "maybe"})
         assert response.status_code == 422
 
-    def test_concurrency_and_account_id_passed_to_pipeline(self, client, stub_work, registry, captured):
-        """The requested concurrency and the configured account id reach the pipeline."""
+    def test_account_id_passed_and_concurrency_left_to_default(self, client, stub_work, registry, captured):
+        """The configured account id reaches the pipeline; a sent concurrency is ignored."""
         _start(client, registry, {"term_key": "orgs", "concurrency": 7})
-        assert captured[0]["concurrency"] == 7
+        assert "concurrency" not in captured[0]["request_data"]
+        assert captured[0]["concurrency"] == 10  # the stub's own default: the route passed none
         assert captured[0]["account_id"] == 1
-
-    @pytest.mark.parametrize("value", [0, 51, 999])
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work, value):
-        """Concurrency outside 1–50 is rejected."""
-        response = client.post(API, json={"term_key": "orgs", "concurrency": value})
-        assert response.status_code == 422
-
 
 class TestGetJob:
     def test_unknown_returns_404(self, client, stub_work):

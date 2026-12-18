@@ -40,7 +40,7 @@ def stub_work(monkeypatch):
         return {
             "rows": [_stub_row()],
             "stats": {
-                "env": request_data.get("env", "live"), "term_id": request_data.get("term_id"),
+                "term_id": request_data.get("term_id"),
                 "courses_found": 1, "types_found": 1, "courses_with_matches": 1,
             },
             "metrics": {"elapsed_seconds": 0.01},
@@ -88,10 +88,10 @@ class TestPostValidation:
         assert response.json()["job_id"]
 
     def test_request_fields_passed_to_orchestration(self, client, stub_work, registry):
-        """The validated body, with defaults filled in, reaches the scan function."""
-        _start(client, registry, {"term_id": 101, "account_id": 5, "concurrency": 3})
+        """The validated body reaches the scan function; a stray concurrency or env is dropped."""
+        _start(client, registry, {"term_id": 101, "account_id": 5, "concurrency": 3, "env": "beta"})
         assert stub_work.calls == [
-            {"account_id": 5, "env": "live", "term_id": 101, "concurrency": 3},
+            {"account_id": 5, "term_id": 101},
         ]
 
     def test_missing_term_id_returns_422(self, client, stub_work):
@@ -103,51 +103,6 @@ class TestPostValidation:
         """A term_id that isn't an integer is rejected."""
         response = client.post("/api/ms_lti_report", json={"term_id": "fall"})
         assert response.status_code == 422
-
-    def test_invalid_env_returns_422(self, client, stub_work):
-        """Only live and beta are accepted for env."""
-        response = client.post("/api/ms_lti_report", json={"term_id": 101, "env": "staging"})
-        assert response.status_code == 422
-
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency above 100 is rejected."""
-        response = client.post("/api/ms_lti_report", json={"term_id": 101, "concurrency": 999})
-        assert response.status_code == 422
-
-    def test_concurrency_zero_returns_422(self, client, stub_work):
-        """Concurrency below 1 is rejected."""
-        response = client.post("/api/ms_lti_report", json={"term_id": 101, "concurrency": 0})
-        assert response.status_code == 422
-
-    def test_beta_env_accepted(self, client, stub_work):
-        """env=beta is a valid choice."""
-        response = client.post("/api/ms_lti_report", json={"term_id": 101, "env": "beta"})
-        assert response.status_code == 202
-
-
-class TestConfig:
-    def test_reports_beta_configured(self, client, monkeypatch):
-        """With both beta env vars set, the config endpoint reports beta as available."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "tok")
-        response = client.get("/api/ms_lti_report/config")
-        assert response.status_code == 200
-        assert response.json()["beta_configured"] is True
-
-    def test_reports_beta_not_configured(self, client, monkeypatch):
-        """With no beta env vars, the config endpoint reports beta as unavailable."""
-        monkeypatch.delenv("CANVAS_BASE_URL_BETA", raising=False)
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        response = client.get("/api/ms_lti_report/config")
-        assert response.status_code == 200
-        assert response.json()["beta_configured"] is False
-
-    def test_url_without_token_is_not_configured(self, client, monkeypatch):
-        """Beta needs both the URL and the token; the URL alone isn't enough."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        assert client.get("/api/ms_lti_report/config").json() == {"beta_configured": False}
-
 
 class TestGetJob:
     def test_unknown_returns_404(self, client, stub_work):
@@ -286,7 +241,7 @@ class TestDownload:
             """Return a result with no rows."""
             return {
                 "rows": [], "stats": {
-                    "env": "live", "term_id": 101, "courses_found": 0,
+                    "term_id": 101, "courses_found": 0,
                     "types_found": 0, "courses_with_matches": 0,
                 }, "metrics": {},
             }

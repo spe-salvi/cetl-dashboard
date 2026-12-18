@@ -3,14 +3,11 @@ import styles from './TabAuditForm.module.css'
 import TermPicker from '../../shared/components/TermPicker.jsx'
 
 /**
- * Form for starting an audit: the tab label to look for, the terms, and an optional
- * concurrency setting. Checks the inputs in the browser before calling `onSubmit`.
+ * Form for starting an audit: the tab label to look for and the terms. Checks the inputs in the browser before calling `onSubmit`.
  */
 export default function TabAuditForm({ onSubmit, onAbort, disabled, running }) {
   const [toolName, setToolName] = useState('')
   const [termParts, setTermParts] = useState([])
-  const [concurrency, setConcurrency] = useState(20)
-  const [showAdvanced, setShowAdvanced] = useState(false)
   const [error, setError] = useState('')
 
   /** Returns the first problem with the inputs as a message, or '' if they're fine. */
@@ -20,7 +17,6 @@ export default function TabAuditForm({ onSubmit, onAbort, disabled, running }) {
     if (termParts.some(s => !/^\d+$/.test(s) || Number(s) <= 0)) {
       return 'Term IDs must be positive whole numbers, separated by commas.'
     }
-    if (concurrency < 1 || concurrency > 100) return 'Concurrency must be between 1 and 100.'
     return ''
   }
 
@@ -34,7 +30,6 @@ export default function TabAuditForm({ onSubmit, onAbort, disabled, running }) {
     onSubmit({
       tool_name: toolName.trim(),
       term_ids: termParts.map(Number),
-      concurrency: Number(concurrency),
     }, setError)
   }
 
@@ -68,33 +63,6 @@ export default function TabAuditForm({ onSubmit, onAbort, disabled, running }) {
           disabled={disabled}
         />
       </div>
-
-      <button
-        type="button"
-        className={styles.advancedToggle}
-        onClick={() => setShowAdvanced(s => !s)}
-      >
-        {showAdvanced ? '− Hide' : '+ Show'} advanced options
-      </button>
-
-      {showAdvanced && (
-        <div className={styles.grid}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-            <input
-              id="concurrency"
-              className={styles.input}
-              type="number"
-              min={1}
-              max={100}
-              value={concurrency}
-              onChange={e => setConcurrency(e.target.value)}
-              disabled={disabled}
-            />
-            <p className={styles.hint}>Concurrent tab-check requests. Lower this if Canvas is under load.</p>
-          </div>
-        </div>
-      )}
 
       {error && <p className={styles.error}>{error}</p>}
 

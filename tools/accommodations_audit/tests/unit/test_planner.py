@@ -35,6 +35,7 @@ from tools.accommodations_audit.planner import (
     AuditScope,
     AuditStep,
     StepKind,
+    _execute_step,
     _has_queries,
     _replace_scope,
 )
@@ -292,6 +293,28 @@ async def test_build_quiz_scope_produces_quiz_step():
     assert plan.steps[0].kind == StepKind.QUIZ
     assert plan.steps[0].quiz_id == 48379
     assert plan.steps[0].course_id == 12977
+
+async def test_build_quiz_scope_carries_the_course():
+    """A quiz step fetches its course, so rows get its name, SIS ID and term."""
+    course = _course(12977)
+    repo = FakePlannerRepo(courses_by_id={12977: course})
+    for user_id in (None, 5961):
+        scope = AuditScope(engine="classic", course_id=12977, quiz_id=48379, user_id=user_id)
+        plan = await AuditPlanner(repo).build(scope)
+        assert plan.steps[0].course is course
+    assert repo.get_course_by_id_calls == [12977, 12977]
+
+async def test_build_quiz_scope_survives_a_failed_course_fetch():
+    """If the course can't be fetched the quiz step is still planned, just without it."""
+    repo = FakePlannerRepo()
+
+    async def broken(course_id):
+        """Simulate a Canvas error."""
+        raise RuntimeError("500")
+
+    repo.get_course_by_id = broken
+    plan = await AuditPlanner(repo).build(AuditScope(engine="classic", course_id=12977, quiz_id=48379))
+    assert plan.steps[0].kind == StepKind.QUIZ and plan.steps[0].course is None
 
 async def test_build_quiz_scope_with_user_produces_user_step():
     """A quiz plus a user becomes a USER step."""
@@ -663,3 +686,49 @@ async def test_build_empty_scope_raises_value_error():
     scope = AuditScope(engine="classic")
     with pytest.raises(ValueError):
         await AuditPlanner(repo).build(scope)
+
+
+# ---------------------------------------------------------------------------
+# User + quiz searches stay on the quiz
+# ---------------------------------------------------------------------------
+
+async def test_multi_user_with_quiz_keeps_the_quiz():
+    """Several students matched, plus a quiz: the step still names the quiz."""
+    repo = FakePlannerRepo(
+        search_users_result=[_user(1, "Carson A"), _user(2, "Carson B")],
+        enrollments={1: [_enrollment(1, 12977)], 2: [_enrollment(2, 12977)]},
+        courses_by_id={12977: _course(12977)},
+    )
+    scope = AuditScope(engine="classic", course_id=12977, quiz_id=555, user_query="Carson")
+    [step] = (await AuditPlanner(repo).build(scope)).steps
+    assert (step.kind, step.quiz_id, step.user_ids) == (StepKind.USER, 555, frozenset({1, 2}))
+
+
+class _RecordingService:
+    """Stands in for AccommodationService: records which audit ran, returns rows for users 1 and 2."""
+
+    def __init__(self):
+        self.calls = []
+
+    def _rows(self):
+        from tools.accommodations_audit.models.audit import AuditRow
+        return [AuditRow(course_id=12977, quiz_id=555, user_id=u, engine="classic") for u in (1, 2)]
+
+    async def audit_quiz(self, **kw):
+        self.calls.append(("quiz", kw["quiz_id"]))
+        return self._rows()
+
+    async def audit_course(self, **kw):
+        self.calls.append(("course", kw["course_id"]))
+        return self._rows()
+
+
+@pytest.mark.parametrize("quiz_id, expected", [(555, ("quiz", 555)), (None, ("course", 12977))])
+async def test_user_step_audits_only_the_named_quiz(quiz_id, expected):
+    """A USER step with a quiz audits that quiz alone (not the course), then keeps the user's rows."""
+    svc = _RecordingService()
+    step = AuditStep(kind=StepKind.USER, engine="classic", accommodation_types=None,
+                     user_id=2, course_id=12977, quiz_id=quiz_id)
+    rows = await _execute_step(step, svc, semaphore=asyncio.Semaphore(1))
+    assert svc.calls == [expected]
+    assert [r.user_id for r in rows] == [2]

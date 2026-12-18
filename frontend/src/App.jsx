@@ -1,16 +1,23 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Header    from './shared/components/Header.jsx'
 import Nav       from './shared/components/Nav.jsx'
 import HomePage  from './shared/components/HomePage.jsx'
+import ToolGuide from './shared/components/ToolGuide.jsx'
+import ActivityPage from './shared/components/ActivityPage.jsx'
+import PermissionsPage from './shared/components/PermissionsPage.jsx'
+import NoAccess from './shared/components/NoAccess.jsx'
+import { canUseTool, canSeeActivity, canManagePermissions, canClearCache } from './shared/access.js'
 import DemoBanner, { DemoUnavailable, useDemoInfo } from './shared/components/DemoBanner.jsx'
 import styles    from './App.module.css'
 
 /**
  * Tool registry — one entry per migrated tool.
  *
- * Adding a new tool is one import + one entry here. The Nav generates
- * itself from this list, and the router maps each entry to its route.
- * The list is sorted by label, so entries can be added in any order.
+ * Adding a new tool is one import + one entry here, plus its section and
+ * Tool Guide text in toolCatalog.js. The Nav, home page and Tool Guide
+ * generate themselves from these, and the router maps each entry to its
+ * route. The list is sorted by label, so entries can be added in any order.
  */
 import AccommodationsAuditPage from './tools/accommodations_audit/AuditPage.jsx'
 import CanvasTabAuditorPage    from './tools/canvas_tab_auditor/TabAuditPage.jsx'
@@ -30,8 +37,8 @@ import DownloadCourseContentPage from './tools/download_course_content/DownloadC
 import GradebookExportPage       from './tools/gradebook_export/GradebookExportPage.jsx'
 import PdfToDocxPage             from './tools/pdf_to_docx/PdfToDocxPage.jsx'
 import LpiManagementPage         from './tools/lpi_management/LpiManagementPage.jsx'
-import UploadBlanksPage          from './tools/upload_blanks/UploadBlanksPage.jsx'
 import GkStudentActivityPage     from './tools/gk_student_activity/GkActivityPage.jsx'
+import CatechismAssessmentPage   from './tools/catechism_assessment/CatechismPage.jsx'
 
 const TOOLS = [
   {
@@ -143,46 +150,88 @@ const TOOLS = [
     component: LpiManagementPage,
   },
   {
-    path:  '/upload_blanks',
-    slug:  'upload_blanks',
-    label: 'Upload Blank Submissions',
-    component: UploadBlanksPage,
-  },
-  {
     path:  '/gk_student_activity',
     slug:  'gk_student_activity',
     label: 'GK Student Activity',
     component: GkStudentActivityPage,
   },
+  {
+    path:  '/catechism_assessment',
+    slug:  'catechism_assessment',
+    label: 'Catechism Assessment',
+    component: CatechismAssessmentPage,
+  },
 ].sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
 
 /**
+ * What the signed-in person may see (GET /api/me; see shared/access.js).
+ * Null until it answers, or if it fails: everything is shown, and the
+ * backend still refuses what isn't allowed.
+ */
+function useMe() {
+  const [me, setMe] = useState(null)
+  useEffect(() => {
+    fetch('/api/me')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => { if (data && typeof data === 'object') setMe(data) })
+      .catch(() => {})
+  }, [])
+  return me
+}
+
+/**
  * The dashboard shell: header, sidebar nav and the routed page. Each tool in
- * TOOLS gets a route at its path; unknown URLs redirect home. In demo mode
- * (DEMO_MODE=1 on the backend) a banner says so, and tools that can't run
- * against the fake Canvas say why at the top of their page.
+ * TOOLS gets a route at its path; unknown URLs redirect home. The sidebar
+ * is shown on every page except home, which lists the tools itself.
+ *
+ * Per-tool permissions: the sidebar and home page list only the tools this
+ * person may use, and a tool's URL shows "No access" otherwise. The Tool
+ * Guide still describes every tool.
  */
 export default function App() {
+  // The home page lists every tool itself, so it has no sidebar.
   const demo = useDemoInfo()
+  const isHome = useLocation().pathname === '/'
+  const me = useMe()
+  // Roles group the tools on the home page, sidebar and Tool Guide.
+  const roles = Array.isArray(me?.roles) ? me.roles : []
+  const myTools = TOOLS.filter(t => canUseTool(me, t.slug))
+  const showActivity = canSeeActivity(me)
+  const showPermissions = canManagePermissions(me)
   return (
     <div className={styles.app}>
-      <Header />
+      <Header showActivity={showActivity} showPermissions={showPermissions} />
       <DemoBanner info={demo} />
       <div className={styles.layout}>
-        <Nav tools={TOOLS} />
-        <main className={styles.main}>
+        {!isHome && <Nav tools={myTools} roles={roles} />}
+        <main className={`${styles.main} ${isHome ? styles.mainHome : ''}`}>
           <Routes>
-            <Route path="/" element={<HomePage tools={TOOLS} />} />
+            <Route path="/" element={<HomePage tools={myTools} roles={roles} canClearCache={canClearCache(me)} />} />
+            <Route path="/guide" element={<ToolGuide tools={TOOLS} roles={roles} />} />
+            <Route
+              path="/activity"
+              element={showActivity
+                ? <ActivityPage tools={TOOLS} />
+                : <NoAccess what="the Activity page" adminOnly />}
+            />
+            <Route
+              path="/permissions"
+              element={showPermissions
+                ? <PermissionsPage tools={TOOLS} />
+                : <NoAccess what="the Permissions page" adminOnly />}
+            />
             {TOOLS.map(t => (
               <Route
                 key={t.slug}
                 path={t.path}
-                element={
-                  <>
-                    <DemoUnavailable reason={demo?.unavailable?.[t.slug]} />
-                    <t.component />
-                  </>
-                }
+                element={canUseTool(me, t.slug)
+                  ? (
+                    <>
+                      <DemoUnavailable reason={demo?.unavailable?.[t.slug]} />
+                      <t.component />
+                    </>
+                  )
+                  : <NoAccess what={t.label} />}
               />
             ))}
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -71,7 +71,7 @@ class TestRunTiiClarityCourses:
             courses_by_term={101: [_course(1, "THE-101-OL-A")]},
             assignments_by_course={1: [_assignment(50, WRITING_URL)]},
         )
-        job = _submit(canvas, {"terms": [101], "env": "live"})
+        job = _submit(canvas, {"terms": [101]})
         await job._task
 
         assert job.result["stats"]["terms_scanned"] == 1
@@ -275,8 +275,9 @@ class TestRunTiiClarityCourses:
         assert last.data["total"] == 3
         assert last.data["pct"] == 100
 
-    async def test_concurrency_limits_simultaneous_course_scans(self):
-        """No more than `concurrency` courses are fetched at the same time."""
+    async def test_concurrency_limits_simultaneous_course_scans(self, monkeypatch):
+        """No more than TII_MAX_WORKERS courses are fetched at the same time."""
+        monkeypatch.setenv("TII_MAX_WORKERS", "2")
         in_flight = 0
         peak = 0
 
@@ -293,7 +294,7 @@ class TestRunTiiClarityCourses:
 
         canvas = AsyncMock()
         canvas.get_paginated_json.side_effect = slow
-        job = _submit(canvas, {"terms": [101], "concurrency": 2})
+        job = _submit(canvas, {"terms": [101]})
         await job._task
         assert peak == 2
 
@@ -318,40 +319,3 @@ class TestRunTiiClarityCourses:
         assert job.status == JobStatus.CANCELLED
         assert events[-1].type == "cancelled"
 
-    async def test_beta_env_builds_separate_client(self, monkeypatch):
-        """env=beta scans through a client built from the beta credentials, not the injected one."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "beta-tok")
-
-        built_with = {}
-        beta_canvas = _mock_canvas(courses_by_term={101: []}, assignments_by_course={})
-
-        def fake_client(**kwargs):
-            """Capture the beta client's constructor arguments."""
-            built_with.update(kwargs)
-            return beta_canvas
-
-        monkeypatch.setattr("tools.tii_clarity_courses.orchestration.CanvasClient", fake_client)
-
-        live_canvas = _mock_canvas(courses_by_term={101: [_course(1, "A-1")]}, assignments_by_course={})
-
-        job = _submit(live_canvas, {"terms": [101], "env": "beta"})
-        await job._task
-        assert job.result["stats"]["env"] == "beta"
-        # the injected `live_canvas` mock should not have been used at all,
-        # since env="beta" builds a separate client via CanvasClient(...)
-        live_canvas.get_paginated_json.assert_not_awaited()
-        beta_canvas.get_paginated_json.assert_awaited()
-        assert built_with["base_url"] == "https://beta.canvas.test"
-        assert built_with["token"] == "beta-tok"
-        assert built_with["http_client"] is live_canvas.http_client
-
-    async def test_beta_env_without_credentials_fails_job(self, monkeypatch):
-        """Choosing beta with no beta credentials fails the job with a config error."""
-        monkeypatch.delenv("CANVAS_BASE_URL_BETA", raising=False)
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        canvas = _mock_canvas(courses_by_term={}, assignments_by_course={})
-        job = _submit(canvas, {"terms": [101], "env": "beta"})
-        await job._task
-        assert job.status == JobStatus.FAILED
-        assert "CANVAS_BASE_URL_BETA" in job.error

@@ -1,5 +1,5 @@
 /**
- * "CAS comparison" tab: what the Center for Academic Success approved
+ * "CAS comparison" tab: what the Center for Student Success approved
  * versus what Canvas has, as summary counts and a filterable findings table.
  */
 import { useState, useMemo, useRef } from 'react'
@@ -76,7 +76,7 @@ function UploadForm({ jobId, onRun, state, error }) {
           id="gold-standard-file"
         />
         <label htmlFor="gold-standard-file" className={styles.fileLabel}>
-          {file ? file.name : 'Choose the CAS approved-accommodations report (.xlsx)…'}
+          {file ? file.name : 'Choose the Center for Student Success approved-accommodations report (.xlsx)…'}
         </label>
         <button
           type="submit"
@@ -251,11 +251,11 @@ export default function ReconciliationPanel({ jobId, comparison }) {
   return (
     <div className={styles.card}>
       <div className={styles.header}>
-        <h3 className={styles.title}>Comparison with the CAS report</h3>
+        <h3 className={styles.title}>Comparison with the Center for Student Success report</h3>
         <p className={styles.subtitle}>
           {comparison
             ? <>Checked against <strong>{comparison.report_filename || 'the uploaded report'}</strong>:
-                what the Center for Academic Success approved versus what Canvas actually has.</>
+                what the Center for Student Success approved versus what Canvas actually has.</>
             : <>No report was uploaded when this audit ran. Upload one in the sidebar for
                 future audits, or compare against a file now.</>}
         </p>

@@ -11,8 +11,7 @@ For how the project got here, see `docs/HISTORY.md`.
 
 - **20 tools in the dashboard**, each with a backend router, a frontend page,
   tests and a README. The original migration of about 20 standalone tools is
-  finished; Upload Blank Submissions and GK Student Activity were added
-  afterwards.
+  finished; GK Student Activity was added afterwards.
 - **Tested.** About 2,700 backend and 700 frontend tests pass against fake
   Canvas data, and every tool has been run from the dashboard against live
   Canvas.
@@ -29,15 +28,17 @@ Blocking or risky. Most important first.
       service restarts (see "Finished jobs are never pruned" below). Add a
       scheduled task on the server that runs `Restart-Service cetl-dashboard`
       early Sunday morning (`DEPLOYMENT.md`, "Memory").
-- [ ] **Run Accommodations Audit on a whole term.** The fix for the
-      extensions report missing most date extensions is merged (2026-11-24),
-      and the progress bar now moves quiz by quiz. It audits 5 courses at a
-      time (`ACCOMMODATIONS_CONCURRENCY`) and skips a New Quiz on any New Quiz
-      service error instead of failing. Run a term sweep and the extensions
-      report on live Canvas; if Canvas throttles or the New Quiz login
-      misbehaves, set `ACCOMMODATIONS_CONCURRENCY=1` in `.env` and restart.
-      The open bugs below still apply; in particular, extensions on quizzes
-      with dates set per section are missed.
+- [ ] **Run Accommodations Audit on a whole term.** Every bug from the
+      2026-11-18 review is fixed (see "Accommodations Audit fixes"), but
+      none of the fixes has been tried on live Canvas yet: quizzes with
+      dates set per section, New Quiz students with several attempts, and
+      the 2026-12-03 speed-ups. It now audits 5 courses at a time
+      (`ACCOMMODATIONS_CONCURRENCY`) and 4 quizzes at a time within each
+      course (`QUIZ_CONCURRENCY` in `service.py`), so up to 20 quizzes are
+      in flight. Run a term sweep and the extensions report on live Canvas;
+      if Canvas throttles or the New Quiz login misbehaves, set
+      `ACCOMMODATIONS_CONCURRENCY=1` in `.env` and restart, or lower
+      `QUIZ_CONCURRENCY`.
 
 ## Accommodations Audit fixes
 
@@ -53,58 +54,27 @@ the one misbehaving, so it comes first.
   differences under a minute are ignored.
 - 2026-11-25: the progress bar in both reports moved only when a whole
   course finished; it now moves per quiz.
+- 2026-12-01: quizzes with dates set per section. Their extensions were
+  missed (quiz not assigned to Everyone) or compared with everyone's dates
+  instead of the student's section's. Now compared with the section's.
+- 2026-12-03: New Quiz questions are read only for spell check, and a
+  Canvas error on one course skips it with a warning in the extensions
+  report; participants are matched on every session, not just the first;
+  a warning appears whenever a participant who can't be matched has extra
+  time or attempts.
+- 2026-12-03: a search for one student on one quiz audited the whole
+  course (in both reports); it now covers just that quiz.
+- 2026-12-03: a one-quiz search lost the course's name, SIS ID and term,
+  so the CAS audit listed every approval in the course as missing.
+- 2026-12-03: a course name without a term is refused by the form and
+  the API instead of failing after the job starts.
+- 2026-12-03: the remaining CAS bugs: term course lists no longer share
+  cache keys with single courses, quiz lists are cached an hour instead of
+  a day, and the course lookup fallback uses the course ID.
 
-None of the open items below has been reproduced on live Canvas yet. Check
-one live response before fixing the item under "Check on live Canvas first"
-at the end.
-
-### Extensions & attempts report: bugs
-
-- [ ] **Extensions on quizzes assigned by section are missed, or wrongly
-      reported.** When a quiz isn't assigned to Everyone
-      (`only_visible_to_overrides`), `compare_to_everyone` returns nothing,
-      so no extension on that quiz is ever reported. The rule exists to skip
-      split-test copies, but it also skips every multi-section course with
-      dates set per section. When the quiz *is* assigned to Everyone, a
-      student's override is compared with Everyone's dates, not with their
-      own section's. A student whose section simply has later dates then
-      shows as extended. Fix: compare against the dates the student would
-      otherwise get (their section's override, else Everyone's). Skip only
-      quizzes whose overrides all name individual students.
-- [ ] **A user + quiz search ignores the quiz.** `planner._build_from_ids`
-      makes a USER step that still carries `quiz_id`. `_execute_step` audits
-      the whole course for a USER step, and `_report_step` filters
-      extensions by quiz only for QUIZ steps. A search for one student on one
-      quiz returns every quiz in the course, and for New Quizzes it logs in
-      to every one. The CAS audit has the same problem.
-- [ ] **One bad New Quiz can fail the whole report.**
-      `_load_quiz_audit_context` (`service.py`) fetches every New Quiz's
-      questions (`list_items`), but only spell check uses them. In this
-      report that is one wasted call per quiz. Worse, an HTTP error from that
-      call is a Canvas error, not a New Quiz service error, so it fails the
-      job instead of skipping the quiz. Fetch questions only when spell check
-      is selected. More generally, a Canvas error on one course's
-      assignments or submissions fails the whole run. A term-wide report
-      should skip that course with a warning.
-- [ ] **Students who used extra attempts often aren't matched by
-      session.** `Participant.from_api` keeps only a participant's *first*
-      session, but the Canvas submission links to the latest one. A student
-      with more than one attempt (exactly who this report is about) then
-      falls back to matching by name, and is dropped if the name isn't
-      unique in the course. Match on any of the participant's sessions.
-- [ ] **No warning when no participant on a quiz matches.**
-      `_resolve_participant_users` warns only when *some* participants
-      matched. If none match (the roster read came back empty, or New
-      Quizzes formats names differently), every Moderate-page attempt on
-      that quiz disappears with no message. Warn when the course roster
-      isn't empty and the quiz is assigned to Everyone.
-- [ ] **A single-quiz search loses the course details.** A QUIZ step has no
-      `course`, so `audit_quiz` uses a blank placeholder. Attempt rows come
-      back without course name, code, SIS ID or term, while date-extension
-      rows in the same report have them. In the CAS audit it's worse:
-      `reconciliation.py` matches rows on the SIS course ID, so a
-      single-quiz audit reports every CAS approval for that course as
-      missing. Fetch the course when planning a quiz step.
+Every bug from the review is now fixed. What's left are two decisions and
+one live check: look at one live response before changing anything under
+"Check on live Canvas first" at the end.
 
 ### Extensions & attempts report: gaps to decide on
 
@@ -114,49 +84,17 @@ at the end.
   student appears in the report. Decide whether to keep only active
   enrollments.
 
-### CAS audit and shared code: bugs
-
-- [ ] **A course name without a term fails after the job starts.** The form
-      suggests `"CHM-115"` on its own works, but the planner raises
-      "course_query requires term_id" once the job is already running.
-      Either reject it in `_validate_scope` and in `AuditForm.jsx`, or search
-      every term.
-- [ ] **The course lookup fallback can never succeed.** `audit_course`
-      falls back to `repo.get_course(term_id=0, …)`, which turns down every
-      course (none is in term 0), after a live call. Use `get_course_by_id`.
-- [ ] **Course lists and single courses share cache keys.**
-      `CanvasRepo.list_courses` caches a term's course list under
-      `("courses", term_id)`, and `get_course` / `get_course_by_id` cache a
-      single course under `("courses", course_id)`. When a term ID equals a
-      course ID, one reads the other's data and fails. Use separate
-      namespaces or prefixed keys.
-- [ ] **New quizzes are missed for up to a day.** Quiz lists are cached for
-      a day, so a quiz created today isn't audited (and gets no attempts
-      rows) until tomorrow. Use a shorter TTL, or read live for a
-      single-course search.
-
 ### Optimizations
 
-- [ ] **Ask Canvas for 100 items per page.** `CanvasClient.paginate` adds no
-      `per_page`, and only `list_course_students` and
-      `list_quiz_assignments` pass one. Quiz lists, submissions, New Quiz
-      questions, term course lists, enrollments and searches come back 10 at
-      a time, so a 40-student quiz takes 4 submission requests instead of 1.
-      Fix it in `canvas_repo.py`, or as a default in `CanvasClient.paginate`,
-      which would speed up every tool.
-- [ ] **A user search audits the whole class.** A USER step evaluates every
-      student on every quiz in the course and then keeps one student's rows.
-      Where Canvas allows it, fetch only that student's submission.
-- [ ] **Quizzes within a course run one at a time** (`audit_course`). Run
-      them concurrently under the existing limits. The comment above
-      `DEFAULT_STEP_CONCURRENCY` in `orchestration.py` says this already
-      happens; it doesn't.
-- [ ] **Run lookups in parallel.** `_courses_from_steps`,
-      `_searched_student_sis_ids` and the per-quiz profile lookups in
-      `_build_quiz_catalog` await one at a time; run each set together.
-- [ ] **Keep the concurrency limit in one place.** Steps are limited to 5 by
-      `_run_bounded`, and then again to 20 by `svc._semaphore` inside
-      `_execute_step`. The inner limit never applies; remove it.
+Done 2026-12-03: Canvas list calls ask for 100 items a page (in
+`CanvasClient.paginate`, so every tool gets it); quizzes within a course
+run 4 at a time, sharing one roster read; course and profile lookups run
+together; and the step limit lives only in `_run_bounded`.
+
+- **Not done: a user search still reads the whole class.** Canvas has no
+  per-student filter on quiz submissions or New Quiz participants, so the
+  calls are per quiz either way (one page each now), and other students'
+  rows are dropped before any per-student lookups. Nothing worth saving.
 
 ### Check on live Canvas first
 
@@ -242,8 +180,7 @@ Features that have been asked about or would clearly help, not yet scheduled.
   the `GET /config` response model.
 - **Respondus Settings Audit:** skip a bad term with a warning instead of
   failing the job; filter courses by workflow state.
-- **Teacher Activity Report:** either support beta or remove the dead beta
-  branch; cache teacher and course lookups.
+- **Teacher Activity Report:** cache teacher and course lookups.
 - **Users Without SIS ID:** stream the account's users instead of loading them
   all first; mark unverified users in the results and Excel.
 
@@ -275,6 +212,7 @@ The detailed list for each tool is the last section of its README.
 | Accommodations Audit | [Known limitations / TODO](tools/accommodations_audit/README.md#known-limitations--todo) |
 | Canvas String Search | [Known limitations / TODO](tools/canvas_string_search/README.md#known-limitations--todo) |
 | Canvas Tab Auditor | [Known limitations / TODO](tools/canvas_tab_auditor/README.md#known-limitations--todo) |
+| Catechism Assessment | [Known limitations / TODO](tools/catechism_assessment/README.md#known-limitations--todo) |
 | Course Content Downloader | [Known limitations / TODO](tools/download_course_content/README.md#known-limitations--todo) |
 | Delete Inactive Enrollments | [Known limitations / TODO](tools/delete_inactive/README.md#known-limitations--todo) |
 | GK Student Activity | [Known limitations / TODO](tools/gk_student_activity/README.md#known-limitations--todo) |
@@ -290,7 +228,6 @@ The detailed list for each tool is the last section of its README.
 | Respondus Settings Audit | [Known limitations / TODO](tools/respondus_settings/README.md#known-limitations--todo) |
 | Teacher Activity Report | [Known limitations / TODO](tools/teacher_activity_report/README.md#known-limitations--todo) |
 | TII Clarity Courses | [Known limitations / TODO](tools/tii_clarity_courses/README.md#known-limitations--todo) |
-| Upload Blank Submissions | [Known limitations / TODO](tools/upload_blanks/README.md#known-limitations--todo) |
 | Users Without SIS ID | [Known limitations / TODO](tools/users_without_sis_id/README.md#known-limitations--todo) |
 
 ## How to keep this file useful

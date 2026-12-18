@@ -48,7 +48,6 @@ Form inputs:
 | Academic level | Undergrad + grad (default), undergrad only, or grad only. |
 | *Advanced:* Online-section marker | The substring of the SIS course id that marks an online section. Default `-OL-`. |
 | *Advanced:* Failing threshold | A score above 0 and below this value is flagged failing. Default 60. A score of exactly 0 is never flagged, because it can't be told apart from "nothing graded yet". |
-| *Advanced:* Concurrency / Submissions concurrency | Number of parallel Canvas requests (1–50, default 20) and parallel submissions requests (1–20, default 5). |
 
 While the report runs, the sidebar shows progress messages. When it finishes,
 you get:
@@ -74,7 +73,7 @@ All paths are under `/api/ol_student_activity`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/terms?account_id=` | List enrollment terms (id, name, start_at, end_at) for the dropdown. |
-| POST | `` | Start a run. Body: `ActivityReportRequest` (`term_id` **or** `term_name`, `level`, optional `account_id`, `search_term`, `failing_threshold`, `concurrency`, `submission_concurrency`). Returns `202 {job_id}`; returns 422 on invalid input. |
+| POST | `` | Start a run. Body: `ActivityReportRequest` (`term_id` **or** `term_name`, `level`, optional `account_id`, `search_term`, `failing_threshold`). Returns `202 {job_id}`; returns 422 on invalid input. |
 | GET | `/{job_id}` | Job snapshot. `rows` is replaced by `row_count`, and `exclusions` is dropped. |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then `result` / `error` / `cancelled`. |
 | GET | `/{job_id}/rows` | Finished rows as JSON (409 until the job succeeds). |

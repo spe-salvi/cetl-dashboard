@@ -26,6 +26,8 @@ htmlcov/
 # Tool data (student accommodation records, LPI spreadsheets) — never commit.
 /data/
 *.zip
+# Deletion logs (e.g. fa_duplicate_deletions_*.csv) list students — never commit.
+*_deletions_*.csv
 
 # --- Logs ---
 logs/

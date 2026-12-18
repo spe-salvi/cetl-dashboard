@@ -5,11 +5,13 @@
  * natural output unit is the segment, each downloadable as its own CSV.
  *
  * Backend contract (see tools/readygo_feed/routes.py):
- *   GET    /api/readygo_feed/config                          → { beta_configured, default_term, ... }
+ *   GET    /api/readygo_feed/config                          → { default_term, default_search_term }
  *   POST   /api/readygo_feed                                 → { job_id }
  *   GET    /api/readygo_feed/{id}/stream                     → SSE events
- *   GET    /api/readygo_feed/{id}/segments                   → [{ label, count }]
+ *   GET    /api/readygo_feed/{id}/segments                   → [{ label, count, added, removed }]
  *   GET    /api/readygo_feed/{id}/segments/{label}/download  → CSV for that segment
+ *   GET    /api/readygo_feed/{id}/segments/{label}/changes   → CSV of courses added/removed since
+ *                                                              the previous run of the same term
  *   DELETE /api/readygo_feed/{id}                             → request cancellation
  */
 
@@ -188,8 +190,14 @@ export function useReadyGoFeed() {
     [jobId],
   )
 
+  /** Builds the changes-file link for one segment of the current job. */
+  const segmentChangesUrl = useCallback(
+    (label) => jobId ? `${API_BASE}/${jobId}/segments/${encodeURIComponent(label)}/changes` : null,
+    [jobId],
+  )
+
   return {
     state, jobId, progress, stats, segments, error,
-    startRun, abortRun, reset, segmentDownloadUrl,
+    startRun, abortRun, reset, segmentDownloadUrl, segmentChangesUrl,
   }
 }

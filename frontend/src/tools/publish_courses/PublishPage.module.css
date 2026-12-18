@@ -12,6 +12,18 @@
   font-size: 2rem;
   color: var(--navy);
   margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.pageNote {
+  margin-top: 0.75rem;
+  max-width: 75ch;
+  font-size: 0.875rem;
+  color: var(--warning-strong);
+  background: var(--warning-bg);
+  border: 1px solid #f5d9a6;
+  border-radius: var(--radius);
+  padding: 0.6rem 0.85rem;
 }
 
 .pageDesc {
@@ -21,7 +33,7 @@
 
 .layout {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 300px minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
 }
@@ -56,7 +68,7 @@
 .cardTitle {
   font-family: var(--font-display);
   font-size: 1.0625rem;
-  font-weight: 400;
+  font-weight: 600;
   color: var(--navy);
 }
 

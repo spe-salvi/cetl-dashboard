@@ -44,6 +44,21 @@ describe('AuditForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('requires a term when the course is a name', () => {
+    const { onSubmit } = setup()
+    type('Course', 'CHM-115')
+    submit()
+    expect(screen.getByText(/A course name needs a term/)).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('accepts a course ID without a term', () => {
+    const { onSubmit } = setup()
+    type('Course', '12977')
+    submit()
+    expect(onSubmit).toHaveBeenCalled()
+  })
+
   it('requires at least one accommodation type', () => {
     const { onSubmit } = setup()
     type('Course', '12977')
@@ -57,13 +72,14 @@ describe('AuditForm', () => {
 
   it('submits trimmed scope fields, the engine, and the chosen types', () => {
     const { onSubmit } = setup()
+    type('Term', ' Spring 2026 ')
     type('Course', '  CHM-115 ')
     type('Quiz', 'Midterm')
     fireEvent.click(screen.getByLabelText('Classic only'))
     fireEvent.click(screen.getByLabelText('Spell check'))
     submit()
     expect(onSubmit).toHaveBeenCalledWith(
-      { engine: 'classic', types: ['extra_time', 'split_test'], course: 'CHM-115', quiz: 'Midterm' },
+      { engine: 'classic', types: ['extra_time', 'split_test'], term: 'Spring 2026', course: 'CHM-115', quiz: 'Midterm' },
       expect.any(Function),
     )
   })
@@ -71,7 +87,7 @@ describe('AuditForm', () => {
   it('offers the whole-term sweep only for a term-only search with a stored report', () => {
     setup({ hasReport: true })
     type('Term', '117')
-    expect(screen.getByText('Will check the courses listed in the CAS report for this term.')).toBeInTheDocument()
+    expect(screen.getByText('Will check the courses listed in the Center for Student Success report for this term.')).toBeInTheDocument()
     const sweep = screen.getByLabelText(/Sweep the entire term/)
     fireEvent.click(sweep)
     expect(screen.getByText('Will check every course in the term.')).toBeInTheDocument()

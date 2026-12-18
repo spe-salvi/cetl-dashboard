@@ -52,6 +52,7 @@ Usage
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from dataclasses import dataclass, field, replace as _dc_replace
 from enum import Enum, auto
@@ -415,6 +416,9 @@ class AuditPlanner:
                 course_id=cid,
                 user_ids=frozenset(uids),
                 course=course_by_id.get(cid),
+                # A quiz given alongside the user search (it needs a course,
+                # so every step here is that course) narrows to that quiz.
+                quiz_id=scope.quiz_id,
             )
             for cid, uids in course_users.items()
         ]
@@ -446,6 +450,11 @@ class AuditPlanner:
                 raise ValueError(
                     "quiz_id requires course_id to be set in the scope."
                 )
+            # The course is needed even for one quiz: without it the rows
+            # carry no course name, code, SIS ID or term, and the CAS
+            # reconciliation (which matches on SIS course ID) would report
+            # every approval in the course as missing.
+            course = await self._fetch_course(scope.course_id)
             step = AuditStep(
                 kind=StepKind.QUIZ if scope.user_id is None else StepKind.USER,
                 engine=scope.engine,
@@ -453,6 +462,7 @@ class AuditPlanner:
                 user_id=scope.user_id,
                 course_id=scope.course_id,
                 quiz_id=scope.quiz_id,
+                course=course,
             )
             return AuditPlan(steps=[step], scope=scope)
 
@@ -596,17 +606,20 @@ async def _execute_step(
     step: AuditStep,
     svc: AccommodationService,
     *,
-    semaphore: asyncio.Semaphore,
+    semaphore: asyncio.Semaphore | None = None,
     on_quiz=None,
 ) -> list[AuditRow]:
     """
     Execute a single ``AuditStep`` via the service layer.
 
-    All course-level work is gated by the semaphore. Quiz-level steps
-    are not semaphore-gated since they're already maximally specific.
-    ``on_quiz`` is passed to ``audit_course`` for per-quiz progress.
+    Course-level work is gated by ``semaphore`` when one is given
+    (``AuditPlan.execute`` passes one, since it starts every step at
+    once). The web jobs leave it out: they already bound how many steps
+    run with ``orchestration._run_bounded``. Quiz-level steps are never
+    gated. ``on_quiz`` is passed to ``audit_course`` for per-quiz progress.
     """
     types = step.accommodation_types
+    gate = semaphore if semaphore is not None else contextlib.nullcontext()
 
     if step.kind == StepKind.QUIZ:
         return await svc.audit_quiz(
@@ -618,7 +631,7 @@ async def _execute_step(
         )
 
     if step.kind == StepKind.COURSE:
-        async with semaphore:
+        async with gate:
             return await svc.audit_course(
                 course_id=step.course_id,
                 engine=step.engine,
@@ -628,16 +641,26 @@ async def _execute_step(
             )
 
     if step.kind == StepKind.USER:
-        # Single course filtered to one user (or a set of users, for
-        # multi-user query fan-out) — gated by semaphore.
-        async with semaphore:
-            rows = await svc.audit_course(
-                course_id=step.course_id,
-                engine=step.engine,
-                accommodation_types=types,
-                _course=step.course,
-                on_quiz=on_quiz,
-            )
+        # Single course (or just one quiz in it, when the search named a
+        # quiz) filtered to one user, or to a set of users for multi-user
+        # query fan-out — gated like a course.
+        async with gate:
+            if step.quiz_id is not None:
+                rows = await svc.audit_quiz(
+                    course_id=step.course_id,
+                    quiz_id=step.quiz_id,
+                    engine=step.engine,
+                    accommodation_types=types,
+                    _course=step.course,
+                )
+            else:
+                rows = await svc.audit_course(
+                    course_id=step.course_id,
+                    engine=step.engine,
+                    accommodation_types=types,
+                    _course=step.course,
+                    on_quiz=on_quiz,
+                )
             if step.user_ids is not None:
                 return _filter_users(rows, step.user_ids)
             return _filter_user(rows, step.user_id)

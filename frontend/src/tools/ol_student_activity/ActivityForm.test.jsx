@@ -47,14 +47,14 @@ describe('ActivityForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('submits the selected term id with level and default concurrency', async () => {
+  it('submits the selected term id and level, leaving concurrency to the server', async () => {
     const { onSubmit } = await renderForm()
     await screen.findByRole('option', { name: /Fall 2026/ })
     fireEvent.change(screen.getByLabelText('Term'), { target: { value: '101' } })
     fireEvent.change(screen.getByLabelText('Academic level'), { target: { value: 'grad' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build report' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { level: 'grad', concurrency: 20, submission_concurrency: 5, term_id: 101 },
+      { level: 'grad', term_id: 101 },
       expect.any(Function),
     )
   })
@@ -68,7 +68,7 @@ describe('ActivityForm', () => {
     fireEvent.change(screen.getByLabelText('Failing threshold'), { target: { value: '70' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build report' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { level: 'both', concurrency: 20, submission_concurrency: 5, term_name: 'Fall 2026', account_id: 7, failing_threshold: 70 },
+      { level: 'both', term_name: 'Fall 2026', account_id: 7, failing_threshold: 70 },
       expect.any(Function),
     )
   })
@@ -81,16 +81,12 @@ describe('ActivityForm', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('rejects out-of-range concurrency values', async () => {
-    const { onSubmit } = await renderForm()
-    await screen.findByRole('option', { name: /Fall 2026/ })
-    fireEvent.change(screen.getByLabelText('Term'), { target: { value: '101' } })
+  it('has no concurrency inputs, even under advanced options', async () => {
+    await renderForm()
     fireEvent.click(screen.getByRole('button', { name: 'Show advanced options' }))
-    fireEvent.change(screen.getByLabelText('Submissions concurrency'), { target: { value: '21' } })
-    // Submit the form directly: a click would be stopped by the browser's own max=20 check first.
-    fireEvent.submit(screen.getByRole('button', { name: 'Build report' }).closest('form'))
-    expect(screen.getByText('Submissions concurrency must be between 1 and 20.')).toBeInTheDocument()
-    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Failing threshold')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Concurrency')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Submissions concurrency')).not.toBeInTheDocument()
   })
 
   it('shows a server-side error passed back through setError', async () => {

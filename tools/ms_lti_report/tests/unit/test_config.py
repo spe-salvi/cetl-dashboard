@@ -4,37 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from elearning_shared.exceptions import ConfigError
 from tools.ms_lti_report.config import DEFAULT_MAX_WORKERS, MsLtiSettings
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     """Start every test with none of this tool's env vars set."""
-    for key in ("CANVAS_BASE_URL_BETA", "CANVAS_TOKEN_BETA", "MS_LTI_MAX_WORKERS"):
+    for key in ("MS_LTI_MAX_WORKERS",):
         monkeypatch.delenv(key, raising=False)
-
-
-class TestBetaCredentials:
-    def test_missing_beta_url_raises(self):
-        """Reading the beta URL with CANVAS_BASE_URL_BETA unset raises ConfigError."""
-        with pytest.raises(ConfigError):
-            MsLtiSettings().canvas_base_url_beta
-
-    def test_reads_beta_url(self, monkeypatch):
-        """The beta URL is read from the env with its trailing slash stripped."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test/")
-        assert MsLtiSettings().canvas_base_url_beta == "https://beta.canvas.test"
-
-    def test_missing_beta_token_raises(self):
-        """Reading the beta token with CANVAS_TOKEN_BETA unset raises ConfigError."""
-        with pytest.raises(ConfigError):
-            MsLtiSettings().canvas_token_beta
-
-    def test_reads_beta_token(self, monkeypatch):
-        """The beta token is read from the env as-is."""
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "tok123")
-        assert MsLtiSettings().canvas_token_beta == "tok123"
 
 
 class TestMaxWorkers:

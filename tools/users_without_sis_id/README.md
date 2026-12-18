@@ -44,7 +44,6 @@ Form inputs:
 |---|---|---|
 | Account ID | blank | Canvas account to scan. Blank uses `CANVAS_ACCOUNT_ID`. Must be a positive whole number. |
 | Verify against Logins API | on | For each candidate, fetch `/users/:id/logins` and drop anyone with an SIS ID on any login. One extra request per candidate — slower, but avoids false positives. |
-| Concurrency | 20 | How many Logins lookups run at once (1–50). Only shown when verification is on. |
 
 While it runs, the sidebar shows a progress bar (one step per candidate during
 verification). When it finishes you get:
@@ -66,7 +65,7 @@ Mounted at `/api/users_without_sis_id`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/users_without_sis_id` | Start a report. Body: `{account_id?, verify_logins?, concurrency?}`. Returns `202 {job_id}`; `422` on invalid input. |
+| POST | `/api/users_without_sis_id` | Start a report. Body: `{account_id?, verify_logins?}`. Returns `202 {job_id}`; `422` on invalid input. |
 | GET | `/api/users_without_sis_id/{job_id}` | Job snapshot (status, stats); the row list is collapsed to `row_count`. |
 | GET | `/api/users_without_sis_id/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then `result` / `error` / `cancelled`. |
 | GET | `/api/users_without_sis_id/{job_id}/rows` | The user rows as JSON. `409` until the job has succeeded. |
@@ -100,7 +99,7 @@ This tool **only reads** from Canvas. It never changes users or logins.
    `stats.permission_warning`). A failure here (bad token, unknown account)
    fails the job.
 3. If verification is on, `verify_via_logins` calls
-   `GET /api/v1/users/:id/logins` for each candidate (bounded by `concurrency`)
+   `GET /api/v1/users/:id/logins` for each candidate (20 at a time)
    and drops anyone with an SIS ID on any login. A `progress` event is sent after
    each user. If one user's lookup fails (403, 5xx after retries, network
    timeout), that user is kept, counted in `stats.unverified`, and named in a

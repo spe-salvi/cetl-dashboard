@@ -22,7 +22,7 @@ function jsonResponse(body, { ok = true, status = 200 } = {}) {
 }
 
 const SEGMENTS = [{ label: 'grad_ol_one', count: 2 }, { label: 'ol_long', count: 5 }]
-const STATS = { env: 'live', term_id: 101, semester_type: 'fa-sp', total_courses: 7 }
+const STATS = { term_id: 101, semester_type: 'fa-sp', total_courses: 7 }
 
 beforeEach(() => {
   FakeEventSource.instances = []
@@ -41,7 +41,7 @@ describe('useReadyGoFeed', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useReadyGoFeed())
 
-    const payload = { env: 'live', term_id: 101 }
+    const payload = { term_id: 101 }
     await act(() => result.current.startRun(payload))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/readygo_feed', expect.objectContaining({
@@ -89,13 +89,13 @@ describe('useReadyGoFeed', () => {
 
   it('routes a 422 to the form error as joined text and stays idle', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(
-      { detail: [{ msg: 'Input should be a valid integer' }, { msg: 'Bad env' }] },
+      { detail: [{ msg: 'Input should be a valid integer' }, { msg: 'Field required' }] },
       { ok: false, status: 422 },
     )))
     const setFormError = vi.fn()
     const { result } = renderHook(() => useReadyGoFeed())
     await act(() => result.current.startRun({ term_id: 'x' }, setFormError))
-    expect(setFormError).toHaveBeenCalledWith('Input should be a valid integer Bad env')
+    expect(setFormError).toHaveBeenCalledWith('Input should be a valid integer Field required')
     expect(result.current.state).toBe(JOB_STATE.IDLE)
     expect(FakeEventSource.instances).toHaveLength(0)
   })
@@ -153,6 +153,7 @@ describe('useReadyGoFeed', () => {
     await act(() => result.current.abortRun())
     expect(fetchMock).toHaveBeenLastCalledWith('/api/readygo_feed/job-5', { method: 'DELETE' })
     expect(result.current.segmentDownloadUrl('a b')).toBe('/api/readygo_feed/job-5/segments/a%20b/download')
+    expect(result.current.segmentChangesUrl('a b')).toBe('/api/readygo_feed/job-5/segments/a%20b/changes')
   })
 
   it('reset closes the stream and returns to idle', async () => {

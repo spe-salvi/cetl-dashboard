@@ -52,7 +52,7 @@ describe('useTiiClarityCourses', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useTiiClarityCourses())
 
-    const payload = { env: 'live', terms: [117] }
+    const payload = { terms: [117] }
     await act(() => result.current.startScan(payload))
 
     expect(fetchMock).toHaveBeenCalledWith('/api/tii_clarity_courses', expect.objectContaining({
@@ -80,7 +80,7 @@ describe('useTiiClarityCourses', () => {
   it('collects warning events', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ job_id: 'job-w' })))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     act(() => FakeEventSource.instances[0].emit('warning', { message: 'Could not scan course A-1: 403' }))
     expect(result.current.state).toBe(JOB_STATE.RUNNING)
     expect(result.current.warnings).toEqual(['Could not scan course A-1: 403'])
@@ -92,7 +92,7 @@ describe('useTiiClarityCourses', () => {
       .mockResolvedValueOnce(jsonResponse({ job_id: 'job-r' }))
       .mockResolvedValueOnce(jsonResponse({ detail: 'Job is not complete (status: running)' }, { ok: false, status: 409 })))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
 
     act(() => FakeEventSource.instances[0].emit('result', { result: { stats: STATS } }))
     await waitFor(() => expect(result.current.state).toBe(JOB_STATE.ERROR))
@@ -119,7 +119,7 @@ describe('useTiiClarityCourses', () => {
       { detail: 'CANVAS_TOKEN is not set' }, { ok: false, status: 503 },
     )))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }, vi.fn()))
+    await act(() => result.current.startScan({}, vi.fn()))
     expect(result.current.state).toBe(JOB_STATE.ERROR)
     expect(result.current.error).toBe('CANVAS_TOKEN is not set')
   })
@@ -128,7 +128,7 @@ describe('useTiiClarityCourses', () => {
   it('enters the error state when the POST itself throws', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     expect(result.current.state).toBe(JOB_STATE.ERROR)
     expect(result.current.error).toBe('Failed to fetch')
   })
@@ -137,7 +137,7 @@ describe('useTiiClarityCourses', () => {
   it('surfaces a job error event', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ job_id: 'job-2' })))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     const es = FakeEventSource.instances[0]
     act(() => es.emit('error', { error: 'Unauthorized' }))
     expect(result.current.state).toBe(JOB_STATE.ERROR)
@@ -149,11 +149,11 @@ describe('useTiiClarityCourses', () => {
   it('reports a cancelled scan and a lost connection as errors', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ job_id: 'job-3' })))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     act(() => FakeEventSource.instances[0].emit('cancelled'))
     expect(result.current.error).toBe('Scan cancelled.')
 
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     act(() => FakeEventSource.instances[1].onerror())
     expect(result.current.error).toBe('Connection to server lost.')
   })
@@ -163,7 +163,7 @@ describe('useTiiClarityCourses', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ job_id: 'job-4' }))
     vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     await act(() => result.current.abortScan())
     expect(fetchMock).toHaveBeenLastCalledWith('/api/tii_clarity_courses/job-4', { method: 'DELETE' })
   })
@@ -181,7 +181,7 @@ describe('useTiiClarityCourses', () => {
   it('reset returns to idle and clears run state', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ job_id: 'job-5' })))
     const { result } = renderHook(() => useTiiClarityCourses())
-    await act(() => result.current.startScan({ env: 'live' }))
+    await act(() => result.current.startScan({}))
     act(() => FakeEventSource.instances[0].emit('warning', { message: 'Skipped course 9' }))
     act(() => result.current.reset())
     expect(result.current.state).toBe(JOB_STATE.IDLE)

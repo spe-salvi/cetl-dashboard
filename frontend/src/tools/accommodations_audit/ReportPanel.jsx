@@ -1,5 +1,5 @@
 /**
- * Sidebar card for the stored Center for Academic Success (CAS) report: shows what is
+ * Sidebar card for the stored Center for Student Success (CAS) report: shows what is
  * stored and lets staff upload, replace, or remove it.
  */
 import { useRef } from 'react'
@@ -28,7 +28,7 @@ export default function ReportPanel({ report, loaded, busy, error, onUpload, onD
   return (
     <div className={styles.panel}>
       <p className={styles.hint}>
-        Upload the Center for Academic Success approved-accommodations report (.xlsx).
+        Upload the Center for Student Success approved-accommodations report (.xlsx).
         Every audit in this mode is compared against it automatically.
       </p>
 

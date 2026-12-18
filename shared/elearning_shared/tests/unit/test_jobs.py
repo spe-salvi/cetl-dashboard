@@ -361,3 +361,82 @@ class TestRegistry:
 
         ids = {registry.submit(tool="x", work=work).id for _ in range(10)}
         assert len(ids) == 10
+
+
+# ---------------------------------------------------------------------------
+# Who started it, and the on_finish hook
+# ---------------------------------------------------------------------------
+
+class TestUserAndOnFinish:
+    async def test_user_is_none_outside_a_request(self):
+        """With no request context (scripts, unit tests) the job has no user."""
+        registry = JobRegistry()
+
+        async def work(job):
+            return None
+
+        job = registry.submit(tool="t", work=work)
+        assert job.user is None
+        assert job.snapshot()["user"] is None
+
+    async def test_records_request_user_and_reports_job_id(self):
+        """Inside a request the job takes its user, and the request learns the job id."""
+        from elearning_shared.request_context import RequestInfo, current_request
+
+        registry = JobRegistry()
+        info = RequestInfo(user="EXAMPLE\jdoe")
+        token = current_request.set(info)
+        try:
+            async def work(job):
+                return None
+
+            job = registry.submit(tool="t", work=work)
+        finally:
+            current_request.reset(token)
+
+        assert job.user == "EXAMPLE\jdoe"
+        assert job.snapshot()["user"] == "EXAMPLE\jdoe"
+        assert info.job_ids == [job.id]
+
+    @pytest.mark.parametrize("outcome", ["succeeded", "failed", "cancelled"])
+    async def test_on_finish_sees_terminal_status(self, outcome):
+        """on_finish runs once per job, after its status is final."""
+        seen = []
+
+        async def on_finish(job):
+            seen.append((job.status, job.finished_at is not None))
+
+        registry = JobRegistry(on_finish=on_finish)
+        gate = asyncio.Event()
+
+        async def work(job):
+            if outcome == "failed":
+                raise RuntimeError("boom")
+            if outcome == "cancelled":
+                await gate.wait()
+            return 1
+
+        job = registry.submit(tool="t", work=work)
+        if outcome == "cancelled":
+            await asyncio.sleep(0)
+            job.cancel()
+        await _wait_for(job)
+
+        assert seen == [(JobStatus(outcome), True)]
+
+    async def test_failing_on_finish_does_not_affect_job(self):
+        """An exception in on_finish is logged; the job still ends SUCCEEDED and its stream closes."""
+        async def on_finish(job):
+            raise RuntimeError("log unavailable")
+
+        registry = JobRegistry(on_finish=on_finish)
+
+        async def work(job):
+            return "done"
+
+        job = registry.submit(tool="t", work=work)
+        events = [e.type async for e in job.stream()]
+        await _wait_for(job)
+
+        assert job.status == JobStatus.SUCCEEDED
+        assert events == ["result"]

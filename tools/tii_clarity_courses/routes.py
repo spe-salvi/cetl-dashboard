@@ -30,14 +30,8 @@ router = APIRouter(prefix="/api/tii_clarity_courses", tags=["tii_clarity_courses
 
 @router.get("/config")
 async def get_config() -> dict:
-    """Non-sensitive config the frontend needs at startup: default terms and whether beta is configured."""
-    beta_configured = True
-    try:
-        tool_settings.canvas_base_url_beta
-        tool_settings.canvas_token_beta
-    except Exception:
-        beta_configured = False
-    return {"default_terms": tool_settings.terms, "beta_configured": beta_configured}
+    """Non-sensitive config the frontend needs at startup: the default term list."""
+    return {"default_terms": tool_settings.terms}
 
 
 @router.post("", response_model=JobCreated, status_code=202)
@@ -162,21 +156,34 @@ async def download_report(
 
 
 def _write_xlsx_to_buffer(rows: list[dict], buffer: io.BytesIO) -> None:
-    """Write rows to one-sheet xlsx with the reference tool's camelCase headers and fitted column widths."""
+    """
+    Write rows to one-sheet xlsx with the reference tool's camelCase headers
+    and fitted column widths. The course and assignment URLs go in two extra
+    columns after the reference four, as plain text rather than hyperlinks.
+    """
     import pandas as pd
 
-    columns = ["assignment_id", "course_id", "assignment_name", "clarity_type"]
+    columns = [
+        "assignment_id", "course_id", "assignment_name", "clarity_type",
+        "course_url", "assignment_url",
+    ]
     header_labels = {
         "assignment_id": "assignmentIds",
         "course_id": "sisCourseIds",
         "assignment_name": "assignmentNames",
         "clarity_type": "clarityType",
+        "course_url": "courseUrl",
+        "assignment_url": "assignmentUrl",
     }
 
     df = pd.DataFrame(rows, columns=columns) if rows else pd.DataFrame(columns=columns)
     df = df.rename(columns=header_labels)
 
-    with pd.ExcelWriter(buffer, engine="xlsxwriter") as writer:
+    # xlsxwriter turns URL-looking strings into hyperlinks by default; keep them text.
+    with pd.ExcelWriter(
+        buffer, engine="xlsxwriter",
+        engine_kwargs={"options": {"strings_to_urls": False}},
+    ) as writer:
         df.to_excel(writer, sheet_name="TII Clarity Assignments", index=False)
         worksheet = writer.sheets["TII Clarity Assignments"]
         for i, col in enumerate(df.columns):

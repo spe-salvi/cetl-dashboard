@@ -1,4 +1,4 @@
-/** Input form for canvas_string_search: account, course SIS IDs, search mode/term, concurrency. */
+/** Input form for canvas_string_search: account, course SIS IDs, search mode/term. */
 import { useState } from 'react'
 import styles from './SearchForm.module.css'
 
@@ -11,7 +11,6 @@ export default function SearchForm({ onSubmit, onAbort, disabled, running }) {
   const [courseSisIds, setCourseSisIds] = useState('')
   const [searchType, setSearchType] = useState('string')
   const [searchString, setSearchString] = useState('')
-  const [concurrency, setConcurrency] = useState(20)
   const [error, setError] = useState('')
 
   /** Splits the SIS ID list, validates the inputs, and submits the payload. */
@@ -31,17 +30,12 @@ export default function SearchForm({ onSubmit, onAbort, disabled, running }) {
       setError('Enter a search string, or switch to library-link search.')
       return
     }
-    if (concurrency < 1 || concurrency > 20) {
-      setError('Concurrency must be between 1 and 20.')
-      return
-    }
     setError('')
 
     const payload = {
       course_sis_ids: ids,
       search_type: searchType,
       search_string: searchType === 'string' ? searchString.trim() : '',
-      concurrency: Number(concurrency),
     }
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
 
@@ -107,20 +101,6 @@ export default function SearchForm({ onSubmit, onAbort, disabled, running }) {
           />
         </div>
       )}
-
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-        <input
-          id="concurrency"
-          className={styles.input}
-          type="number"
-          min={1}
-          max={20}
-          value={concurrency}
-          onChange={e => setConcurrency(e.target.value)}
-          disabled={disabled}
-        />
-      </div>
 
       {error && <p className={styles.error}>{error}</p>}
 

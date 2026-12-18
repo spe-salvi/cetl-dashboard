@@ -3,7 +3,6 @@
  *
  * Backend contract (see tools/portfolio_copy/routes.py):
  *   GET    /api/portfolio_copy/profiles     → available profiles
- *   GET    /api/portfolio_copy/config       → which non-live envs are configured
  *   POST   /api/portfolio_copy              → { job_id }
  *   GET    /api/portfolio_copy/{id}/stream  → SSE events
  *   GET    /api/portfolio_copy/{id}         → status snapshot
@@ -11,9 +10,8 @@
  *   GET    /api/portfolio_copy/{id}/download → xlsx report
  *   DELETE /api/portfolio_copy/{id}          → request cancellation
  *
- * Unlike portfolio_provisioning/delete_inactive, this tool has a
- * genuine per-request "env" field (live/beta/test) — see
- * tools/portfolio_copy/config.py's module docstring.
+ *
+ * Runs always target live Canvas; there is no environment choice.
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react'
@@ -44,14 +42,11 @@ export function formatDetail(detail) {
 }
 
 /**
- * Loads the profile list and which non-live environments are configured,
- * once on mount. A failed request leaves the safe defaults (no profiles,
- * beta/test unavailable) rather than putting an error body into state.
+ * Loads the profile list once on mount. A failed request leaves an empty
+ * list rather than putting an error body into state.
  */
-export function useProfilesAndConfig() {
+export function useProfiles() {
   const [profiles, setProfiles] = useState([])
-  const [betaConfigured, setBetaConfigured] = useState(false)
-  const [testConfigured, setTestConfigured] = useState(false)
 
   useEffect(() => {
     fetch(`${API_BASE}/profiles`)
@@ -61,19 +56,9 @@ export function useProfilesAndConfig() {
       })
       .then(list => setProfiles(Array.isArray(list) ? list : []))
       .catch(() => {})
-    fetch(`${API_BASE}/config`)
-      .then(r => {
-        if (!r.ok) throw new Error('Could not load config')
-        return r.json()
-      })
-      .then(cfg => {
-        setBetaConfigured(!!cfg.beta_configured)
-        setTestConfigured(!!cfg.test_configured)
-      })
-      .catch(() => {})
   }, [])
 
-  return { profiles, betaConfigured, testConfigured }
+  return { profiles }
 }
 
 /**

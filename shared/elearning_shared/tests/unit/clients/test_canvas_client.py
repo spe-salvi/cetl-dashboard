@@ -554,6 +554,25 @@ class TestPagination:
         finally:
             await canvas.close()
 
+    async def test_asks_for_100_per_page_by_default(self):
+        """REST endpoints get per_page=100 unless the caller chose a size; other APIs get none."""
+        seen: list[str] = []
+
+        def handler(request):
+            seen.append(request.url.query.decode() if request.url.query else "")
+            return httpx.Response(200, json=[])
+
+        canvas = _client_with_handler(handler)
+        try:
+            [x async for x in canvas.paginate("/api/v1/courses/1/quizzes")]
+            [x async for x in canvas.paginate("/api/v1/courses/1/users", params={"per_page": 50})]
+            [x async for x in canvas.paginate("/api/quiz/v1/courses/1/quizzes/2/items")]
+        finally:
+            await canvas.close()
+        assert "per_page=100" in seen[0]
+        assert "per_page=50" in seen[1] and "per_page=100" not in seen[1]
+        assert "per_page" not in seen[2]
+
     async def test_offset_pagination_ignores_broken_link_next(self):
         """
         Regression test for a real Canvas bug: on a large filtered result

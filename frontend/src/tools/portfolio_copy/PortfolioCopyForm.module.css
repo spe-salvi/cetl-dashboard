@@ -39,7 +39,7 @@
 }
 
 .textarea {
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: 0.8125rem;
   padding: 0.5625rem 0.75rem;
   background: var(--white);
@@ -144,7 +144,7 @@
 }
 
 .input {
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: 0.875rem;
   padding: 0.625rem 0.75rem;
   background: var(--white);

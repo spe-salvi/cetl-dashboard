@@ -17,7 +17,7 @@ function renderForm(props = {}) {
 }
 
 const CONFIG = {
-  beta_configured: true, default_term: null, default_search_term: '-OL-', default_semester_type: 'fa-sp',
+  default_term: null, default_search_term: '-OL-',
 }
 
 afterEach(() => {
@@ -26,14 +26,14 @@ afterEach(() => {
 
 describe('ReadyGoForm', () => {
   it('renders the inputs and loads defaults from /config', async () => {
-    const fetchMock = stubConfig({ ...CONFIG, default_term: 117, default_semester_type: 'summer' })
+    const fetchMock = stubConfig({ ...CONFIG, default_term: 117 })
     renderForm()
     expect(fetchMock).toHaveBeenCalledWith('/api/readygo_feed/config')
     expect(screen.getByLabelText('Term')).toBeInTheDocument()
     expect(screen.getByLabelText('Account ID')).toBeInTheDocument()
-    expect(screen.getByLabelText('Canvas instance')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Canvas instance')).not.toBeInTheDocument()
     expect(await screen.findByRole('option', { name: 'Configured default term' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Default (summer)' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Semester type')).not.toBeInTheDocument()
   })
 
   it('requires a term when no default term is configured', async () => {
@@ -50,10 +50,9 @@ describe('ReadyGoForm', () => {
     const { onSubmit } = renderForm()
     await pickTerm('Spring 2026')
     await userEvent.type(screen.getByLabelText('Account ID'), ' 3 ')
-    await userEvent.selectOptions(screen.getByLabelText('Semester type'), 'summer')
     await userEvent.click(screen.getByRole('button', { name: 'Build ReadyGo feed' }))
     expect(onSubmit).toHaveBeenCalledWith(
-      { env: 'live', account_id: 3, term_id: 117, semester_type: 'summer' },
+      { account_id: 3, term_id: 117 },
       expect.any(Function),
     )
   })
@@ -63,22 +62,14 @@ describe('ReadyGoForm', () => {
     const { onSubmit } = renderForm()
     await screen.findByRole('option', { name: 'Configured default term' })
     await userEvent.click(screen.getByRole('button', { name: 'Build ReadyGo feed' }))
-    expect(onSubmit).toHaveBeenCalledWith({ env: 'live' }, expect.any(Function))
-  })
-
-  it('disables the beta option when beta is not configured', async () => {
-    stubConfig({ ...CONFIG, beta_configured: false })
-    renderForm()
-    const beta = await screen.findByRole('option', { name: 'Beta (not configured)' })
-    expect(beta).toBeDisabled()
+    expect(onSubmit).toHaveBeenCalledWith({}, expect.any(Function))
   })
 
   it('keeps built-in defaults when /config returns an error', async () => {
     const fetchMock = stubConfig({ detail: 'boom' }, { ok: false, status: 500 })
     renderForm()
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    expect(screen.getByRole('option', { name: 'Beta' })).not.toBeDisabled()
-    expect(screen.getByRole('option', { name: 'Default (fa-sp)' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Course search term')).toHaveAttribute('placeholder', 'Defaults to "-OL-"')
   })
 
   it('shows Abort while running and disables the inputs', async () => {

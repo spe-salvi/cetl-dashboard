@@ -112,7 +112,7 @@ async def run_gk_student_activity(
     metrics.register_canvas_client(canvas)
 
     account_id = request_data.get("account_id") or shared_settings.canvas_account_id
-    concurrency = request_data.get("concurrency", DEFAULT_CONCURRENCY)
+    concurrency = DEFAULT_CONCURRENCY
     search_term = request_data.get("search_term") or tool_settings.search_term
 
     job.emit("start", message="Resolving enrollment term...")

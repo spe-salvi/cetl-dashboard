@@ -1,3 +1,4 @@
+import InstanceBanner from '../../shared/components/InstanceBanner.jsx'
 import { useState, useMemo } from 'react'
 import styles from './ResultsTable.module.css'
 
@@ -34,7 +35,7 @@ function Cell({ col, value }) {
  * The Course Summary table shown after an audit: text and status filters,
  * 100-row pages, and a link to download the full three-sheet Excel report.
  */
-export default function ResultsTable({ rows, downloadUrl, onReset }) {
+export default function ResultsTable({ rows, instance, downloadUrl, onReset }) {
   const [filter, setFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [page, setPage] = useState(0)
@@ -94,6 +95,8 @@ export default function ResultsTable({ rows, downloadUrl, onReset }) {
           </button>
         </div>
       </div>
+
+      <InstanceBanner instance={instance} />
 
       <div className={styles.tableWrap}>
         <table className={styles.table}>

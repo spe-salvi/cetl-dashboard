@@ -15,30 +15,9 @@ from tools.tii_clarity_courses.config import (
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
     """Start each test with none of this tool's env vars set."""
-    for key in ("CANVAS_BASE_URL_BETA", "CANVAS_TOKEN_BETA", "TII_TERMS", "TII_MAX_WORKERS"):
+    for key in ("TII_TERMS", "TII_MAX_WORKERS"):
         monkeypatch.delenv(key, raising=False)
 
-
-class TestBetaCredentials:
-    def test_missing_beta_url_raises(self):
-        """An unset beta URL raises ConfigError."""
-        with pytest.raises(ConfigError):
-            TiiClaritySettings().canvas_base_url_beta
-
-    def test_reads_beta_url(self, monkeypatch):
-        """The beta URL is read with its trailing slash removed."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test/")
-        assert TiiClaritySettings().canvas_base_url_beta == "https://beta.canvas.test"
-
-    def test_missing_beta_token_raises(self):
-        """An unset beta token raises ConfigError."""
-        with pytest.raises(ConfigError):
-            TiiClaritySettings().canvas_token_beta
-
-    def test_reads_beta_token(self, monkeypatch):
-        """The beta token is read as-is."""
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "tok123")
-        assert TiiClaritySettings().canvas_token_beta == "tok123"
 
 
 class TestTerms:

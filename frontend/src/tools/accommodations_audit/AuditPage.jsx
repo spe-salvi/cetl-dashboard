@@ -24,13 +24,13 @@ import styles from './AuditPage.module.css'
 const MODES = [
   {
     key: 'comparison',
-    label: 'Compare to CAS report',
-    desc: 'Extra time, split tests and spell check, checked against the Center for Academic Success report.',
+    label: 'Compare to Center for Student Success report',
+    desc: 'Extra time, split tests and spell check, checked against the Center for Student Success report.',
   },
   {
     key: 'extensions',
     label: 'Extensions & attempts',
-    desc: 'Every student with a later quiz due date or additional attempts. Nothing to compare against.',
+    desc: 'Every student with a later quiz due date or additional attempts. Run it as needed; nothing to compare against.',
   },
 ]
 
@@ -130,7 +130,7 @@ export default function AuditPage() {
         <div className={styles.layout}>
           <aside className={styles.sidebar}>
             <div className={styles.card}>
-              <h3 className={styles.cardTitle}>1. CAS approved accommodations</h3>
+              <h3 className={styles.cardTitle}>1. Center for Student Success approved accommodations</h3>
               <ReportPanel
                 report={report.report}
                 loaded={report.loaded}
@@ -168,7 +168,7 @@ export default function AuditPage() {
                     className={`${styles.tab} ${showComparison ? styles.tabActive : ''}`}
                     onClick={() => setView('comparison')}
                   >
-                    CAS comparison
+                    Center for Student Success comparison
                   </button>
                   <button
                     role="tab"

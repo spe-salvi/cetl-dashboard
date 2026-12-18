@@ -4,10 +4,10 @@ using a mocked CanvasClient (httpx.MockTransport) — same idiom as
 tools/portfolio_provisioning/tests/unit/test_service.py.
 
 Covers both profiles (Faculty Awards: sub_accounts mode, Tenure &
-Promotion: search mode), and the 4 documented historical bugfixes:
+Promotion: search mode), and the documented historical bugfixes
+(numbered as in the reference; #1, RunSummary.env, no longer applies now
+that runs always target live, and #2 was a CSS bug):
 
-1. RunSummary.env reflects the actually-targeted env, for both profiles.
-2. (CSS bug — not applicable to Python tests.)
 3. copy_course/_poll_migration only reports success once Canvas's
    migration reports "completed" — raises CourseCopyError on "failed"
    and on timeout, not just fire-and-forget on queue.
@@ -34,8 +34,19 @@ BASE_URL = "https://canvas.test"
 TOKEN = "test-token"  # noqa: S105
 
 
+def _with_accounts(handler):
+    """Wrap a fake Canvas so GET /api/v1/accounts/:id (the run's target check) says the account exists."""
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        parts = request.url.path.strip("/").split("/")
+        if request.method == "GET" and len(parts) == 4 and parts[:3] == ["api", "v1", "accounts"]:
+            return httpx.Response(200, json={"id": int(parts[3])})
+        return handler(request)
+
+    return wrapped
+
+
 def _client_with_handler(handler) -> CanvasClient:
-    transport = httpx.MockTransport(handler)
+    transport = httpx.MockTransport(_with_accounts(handler))
     http = httpx.AsyncClient(transport=transport)
     return CanvasClient(base_url=BASE_URL, token=TOKEN, http_client=http)
 
@@ -126,7 +137,7 @@ def test_parse_emails_skips_blank_lines():
 async def test_fa_dry_run_plans_copies_without_creating():
     """A Faculty Awards dry run lists every portfolio as a planned success with no destination course."""
     service = _make_fa_service(_fa_handler())
-    summary = await service.run(dry_run=True, env="live")
+    summary = await service.run(dry_run=True)
 
     assert summary.dry_run is True
     assert summary.profile == "faculty_awards"
@@ -139,7 +150,7 @@ async def test_fa_dry_run_plans_copies_without_creating():
 async def test_fa_execute_calls_create_and_copy():
     """Execute mode creates and copies each portfolio and records the new course id."""
     service = _make_fa_service(_fa_handler())
-    summary = await service.run(dry_run=False, env="live")
+    summary = await service.run(dry_run=False)
 
     assert summary.copies_succeeded == 2
     assert summary.copies_failed == 0
@@ -147,10 +158,10 @@ async def test_fa_execute_calls_create_and_copy():
 
 
 @pytest.mark.asyncio
-async def test_fa_applies_fa_prefix_code_transform():
-    """Result rows keep the original P- source code (the FA- code is only used for the new course)."""
+async def test_fa_rows_keep_source_code():
+    """Result rows carry the original P- source code."""
     service = _make_fa_service(_fa_handler())
-    summary = await service.run(dry_run=True, env="live")
+    summary = await service.run(dry_run=True)
 
     assert all(r.source_code.startswith("P-") for r in summary.results)
 
@@ -159,24 +170,11 @@ async def test_fa_applies_fa_prefix_code_transform():
 async def test_fa_execute_records_failure_on_api_error():
     """A rejected course create is recorded as a failed row for every portfolio, not raised."""
     service = _make_fa_service(_fa_handler(fail_create=True))
-    summary = await service.run(dry_run=False, env="live")
+    summary = await service.run(dry_run=False)
 
     assert summary.copies_failed == 2
     assert summary.copies_succeeded == 0
     assert all(not r.success for r in summary.results)
-
-
-@pytest.mark.asyncio
-async def test_fa_env_is_recorded_correctly():
-    """
-    Regression test (bugfix #1): both original tools hardcoded
-    RunSummary.env to "live" regardless of what environment was
-    actually targeted. Make sure the ported service doesn't
-    reintroduce that bug.
-    """
-    service = _make_fa_service(_fa_handler())
-    summary = await service.run(dry_run=True, env="beta")
-    assert summary.env == "beta"
 
 
 @pytest.mark.asyncio
@@ -186,7 +184,7 @@ async def test_fa_uses_portfolios_scanned_field_name():
     portfolios_scanned, not the old search-mode-only portfolios_found.
     """
     service = _make_fa_service(_fa_handler())
-    summary = await service.run(dry_run=True, env="live")
+    summary = await service.run(dry_run=True)
     assert hasattr(summary, "portfolios_scanned")
     assert not hasattr(summary, "portfolios_found")
 
@@ -198,14 +196,14 @@ async def test_tp_requires_emails():
     """A search-mode profile with no emails raises ValueError before touching Canvas."""
     service = _make_tp_service(_tp_handler())
     with pytest.raises(ValueError, match="requires a list of emails"):
-        await service.run(dry_run=True, env="live", emails=None)
+        await service.run(dry_run=True, emails=None)
 
 
 @pytest.mark.asyncio
 async def test_tp_dry_run_does_not_create():
     """A Tenure & Promotion dry run finds the portfolio but creates nothing."""
     service = _make_tp_service(_tp_handler())
-    summary = await service.run(dry_run=True, env="live", emails=["jsmith@example.edu"])
+    summary = await service.run(dry_run=True, emails=["jsmith@example.edu"])
 
     assert summary.dry_run is True
     assert summary.profile == "tenure_promotion"
@@ -217,7 +215,7 @@ async def test_tp_dry_run_does_not_create():
 async def test_tp_applies_review_suffix_and_records_email():
     """Execute mode records the email and username on the result row."""
     service = _make_tp_service(_tp_handler())
-    summary = await service.run(dry_run=False, env="live", emails=["jsmith@example.edu"])
+    summary = await service.run(dry_run=False, emails=["jsmith@example.edu"])
 
     assert summary.results[0].email == "jsmith@example.edu"
     assert summary.results[0].username == "jsmith"
@@ -228,7 +226,7 @@ async def test_tp_applies_review_suffix_and_records_email():
 async def test_tp_not_found_is_recorded_and_does_not_crash():
     """An email with no matching portfolio is counted as not found and the run finishes."""
     service = _make_tp_service(_tp_handler(search_results=[]))
-    summary = await service.run(dry_run=False, env="live", emails=["nobody@example.edu"])
+    summary = await service.run(dry_run=False, emails=["nobody@example.edu"])
 
     assert summary.portfolios_not_found == 1
     assert summary.copies_succeeded == 0
@@ -236,18 +234,10 @@ async def test_tp_not_found_is_recorded_and_does_not_crash():
 
 
 @pytest.mark.asyncio
-async def test_tp_env_is_recorded_correctly():
-    """Regression test (bugfix #1), search-mode profile."""
-    service = _make_tp_service(_tp_handler())
-    summary = await service.run(dry_run=True, env="beta", emails=["jsmith@example.edu"])
-    assert summary.env == "beta"
-
-
-@pytest.mark.asyncio
 async def test_tp_uses_portfolios_scanned_field_name():
     """Regression test (bugfix #4)."""
     service = _make_tp_service(_tp_handler())
-    summary = await service.run(dry_run=True, env="live", emails=["jsmith@example.edu"])
+    summary = await service.run(dry_run=True, emails=["jsmith@example.edu"])
     assert hasattr(summary, "portfolios_scanned")
 
 
@@ -299,7 +289,7 @@ async def test_copy_course_raises_on_migration_failure():
 async def test_copy_course_raises_on_timeout():
     """Regression test (bugfix #3): a migration that never completes within the timeout must raise, not be reported as success."""
     client = _client_with_handler(_fa_handler(migration_state="running"))
-    with pytest.raises(CourseCopyError, match="did not complete"):
+    with pytest.raises(CourseCopyError, match="had not finished the content copy"):
         await canvas_ops.copy_course(
             client, dest_course_id=999, source_course_id=101,
             poll_interval=0.01, timeout_seconds=0.02,
@@ -361,7 +351,7 @@ def _write_recorder(inner):
 async def test_fa_dry_run_sends_no_write_requests():
     """A Faculty Awards dry run only reads from Canvas: zero POST/PUT/DELETE requests."""
     handler, writes = _write_recorder(_fa_handler())
-    await _make_fa_service(handler).run(dry_run=True, env="live")
+    await _make_fa_service(handler).run(dry_run=True)
     assert writes == []
 
 
@@ -369,7 +359,7 @@ async def test_fa_dry_run_sends_no_write_requests():
 async def test_tp_dry_run_sends_no_write_requests():
     """A Tenure & Promotion dry run only reads from Canvas: zero POST/PUT/DELETE requests."""
     handler, writes = _write_recorder(_tp_handler())
-    await _make_tp_service(handler).run(dry_run=True, env="live", emails=["jsmith@example.edu"])
+    await _make_tp_service(handler).run(dry_run=True, emails=["jsmith@example.edu"])
     assert writes == []
 
 
@@ -390,13 +380,13 @@ def _form(request: httpx.Request) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_fa_execute_creates_fa_coded_courses_in_profile_destination():
-    """Execute mode creates each copy in the profile's destination account with an FA- code and unchanged name."""
+async def test_fa_execute_creates_courses_with_unchanged_code_in_profile_destination():
+    """Execute mode creates each copy in the profile's destination account with the source code and name unchanged."""
     handler, writes = _write_recorder(_fa_handler())
-    await _make_fa_service(handler, copy_poll_interval=0).run(dry_run=False, env="live")
+    await _make_fa_service(handler, copy_poll_interval=0).run(dry_run=False)
     creates = [w for w in writes if w.url.path.endswith("/courses")]
     assert {w.url.path for w in creates} == {"/api/v1/accounts/362/courses"}
-    assert sorted(_form(w)["course[course_code]"] for w in creates) == ["FA-ART-101", "FA-THE-200"]
+    assert sorted(_form(w)["course[course_code]"] for w in creates) == ["P-ART-101", "P-THE-200"]
     assert sorted(_form(w)["course[name]"] for w in creates) == ["Portfolio A", "Portfolio B"]
 
 
@@ -406,20 +396,20 @@ async def test_execute_uses_overridden_destination_account():
     profile = dataclasses.replace(FACULTY_AWARDS, dest_sub_account_id=4242)
     handler, writes = _write_recorder(_fa_handler())
     service = PortfolioCopyService(canvas=_client_with_handler(handler), profile=profile, copy_poll_interval=0)
-    await service.run(dry_run=False, env="live")
+    await service.run(dry_run=False)
     assert {w.url.path for w in writes if w.url.path.endswith("/courses")} == {"/api/v1/accounts/4242/courses"}
 
 
 @pytest.mark.asyncio
 async def test_tp_execute_creates_review_copy_with_r_suffix():
-    """Tenure & Promotion copies get code 'SMITH-PORT-R' and name 'Smith Portfolio R' in account 368."""
+    """Tenure & Promotion copies get code 'P-SMITH-PORT-R' and name 'Smith Portfolio R' in account 368."""
     handler, writes = _write_recorder(_tp_handler())
     await _make_tp_service(handler, copy_poll_interval=0).run(
-        dry_run=False, env="live", emails=["jsmith@example.edu"],
+        dry_run=False, emails=["jsmith@example.edu"],
     )
     create = next(w for w in writes if w.url.path.endswith("/courses"))
     assert create.url.path == "/api/v1/accounts/368/courses"
-    assert _form(create) == {"course[name]": "Smith Portfolio R", "course[course_code]": "SMITH-PORT-R"}
+    assert _form(create) == {"course[name]": "Smith Portfolio R", "course[course_code]": "P-SMITH-PORT-R"}
 
 
 @pytest.mark.asyncio
@@ -427,7 +417,7 @@ async def test_tp_duplicate_emails_are_copied_once():
     """The same email listed twice (any case) creates only one review copy."""
     handler, writes = _write_recorder(_tp_handler())
     summary = await _make_tp_service(handler, copy_poll_interval=0).run(
-        dry_run=False, env="live", emails=["jsmith@example.edu", "JSmith@Example.edu"],
+        dry_run=False, emails=["jsmith@example.edu", "JSmith@Example.edu"],
     )
     assert summary.portfolios_scanned == 1
     assert len([w for w in writes if w.url.path.endswith("/courses")]) == 1
@@ -454,7 +444,7 @@ def test_parse_emails_empty_list_returns_empty():
 async def test_failed_copy_keeps_created_course_id_and_says_so():
     """When the course is created but the migration fails, the row keeps the new course id and the error names it."""
     service = _make_fa_service(_fa_handler(migration_state="failed"), copy_poll_interval=0)
-    summary = await service.run(dry_run=False, env="live")
+    summary = await service.run(dry_run=False)
     assert summary.copies_failed == 2
     assert all(r.dest_id == 999 for r in summary.results)
     assert all("Created empty course 999" in r.error and "boom" in r.error for r in summary.results)
@@ -463,7 +453,7 @@ async def test_failed_copy_keeps_created_course_id_and_says_so():
 @pytest.mark.asyncio
 async def test_failed_create_leaves_dest_id_empty():
     """When creating the destination course fails, nothing was made, so dest_id stays None."""
-    summary = await _make_fa_service(_fa_handler(fail_create=True)).run(dry_run=False, env="live")
+    summary = await _make_fa_service(_fa_handler(fail_create=True)).run(dry_run=False)
     assert all(r.dest_id is None for r in summary.results)
     assert all("Created empty course" not in r.error for r in summary.results)
 
@@ -474,11 +464,11 @@ async def test_one_failed_copy_does_not_stop_the_next():
     def handler(request: httpx.Request) -> httpx.Response:
         """Reject creating the ART copy only."""
         if request.method == "POST" and request.url.path.endswith("/courses"):
-            if "FA-ART-101" in request.content.decode():
+            if "P-ART-101" in request.content.decode():
                 return httpx.Response(403, json={"errors": "forbidden"})
         return _fa_handler()(request)
 
-    summary = await _make_fa_service(handler, copy_poll_interval=0).run(dry_run=False, env="live")
+    summary = await _make_fa_service(handler, copy_poll_interval=0).run(dry_run=False)
     by_code = {r.source_code: r for r in summary.results}
     assert not by_code["P-ART-101"].success
     assert by_code["P-THE-200"].success
@@ -498,7 +488,7 @@ async def test_network_failure_on_one_copy_is_reported_not_raised(monkeypatch):
         return 999
 
     monkeypatch.setattr(canvas_ops, "create_course", flaky_create)
-    summary = await _make_fa_service(_fa_handler(), copy_poll_interval=0).run(dry_run=False, env="live")
+    summary = await _make_fa_service(_fa_handler(), copy_poll_interval=0).run(dry_run=False)
     assert (summary.copies_succeeded, summary.copies_failed) == (1, 1)
     assert "connection reset" in summary.results[0].error
 
@@ -517,7 +507,7 @@ async def test_sub_account_listing_failure_is_recorded_and_others_continue(monke
     monkeypatch.setattr(canvas_ops, "get_courses", get_courses)
     events = []
     service = _make_fa_service(_fa_handler(), emit=lambda t, **d: events.append((t, d)))
-    summary = await service.run(dry_run=True, env="live")
+    summary = await service.run(dry_run=True)
     assert summary.sub_accounts_failed == ["HSS Portfolios"]
     assert [r.source_id for r in summary.results] == [102]
     assert any(t == "warning" and "HSS Portfolios" in d["message"] for t, d in events)
@@ -532,7 +522,7 @@ async def test_sub_account_403_is_recorded():
             return httpx.Response(403, json={"errors": "forbidden"})
         return _fa_handler()(request)
 
-    summary = await _make_fa_service(handler).run(dry_run=True, env="live")
+    summary = await _make_fa_service(handler).run(dry_run=True)
     assert summary.sub_accounts_failed == ["Natural and Applied Science Portfolios"]
     assert summary.portfolios_scanned == 1
 
@@ -550,7 +540,7 @@ async def test_tp_lookup_network_error_marks_email_and_continues(monkeypatch):
 
     monkeypatch.setattr(canvas_ops, "find_portfolio_by_username", find)
     summary = await _make_tp_service(_tp_handler()).run(
-        dry_run=True, env="live", emails=["bad@example.edu", "jsmith@example.edu"],
+        dry_run=True, emails=["bad@example.edu", "jsmith@example.edu"],
     )
     assert summary.portfolios_not_found == 1
     assert summary.results[0].email == "bad@example.edu" and not summary.results[0].success
@@ -564,14 +554,14 @@ async def test_tp_lookup_403_marks_email_not_found():
         """Forbid every search."""
         return httpx.Response(403, json={"errors": "forbidden"})
 
-    summary = await _make_tp_service(handler).run(dry_run=True, env="live", emails=["jsmith@example.edu"])
+    summary = await _make_tp_service(handler).run(dry_run=True, emails=["jsmith@example.edu"])
     assert summary.portfolios_not_found == 1
     assert summary.results[0].source_id is None
 
 
 @pytest.mark.asyncio
 async def test_null_course_code_from_canvas_does_not_crash_the_run():
-    """A source course with a null course_code is still planned, coded 'FA-'."""
+    """A source course with a null course_code is still planned, with an empty code."""
     def handler(request: httpx.Request) -> httpx.Response:
         """Return one course with null name and code from account 213."""
         if request.method == "GET" and "/accounts/213/" in request.url.path:
@@ -580,9 +570,9 @@ async def test_null_course_code_from_canvas_does_not_crash_the_run():
 
     events = []
     service = _make_fa_service(handler, emit=lambda t, **d: events.append((t, d)))
-    summary = await service.run(dry_run=True, env="live")
+    summary = await service.run(dry_run=True)
     assert summary.results[0].source_id == 1 and summary.results[0].success
-    assert any("-> FA- (id=1)" in d.get("message", "") for _, d in events)
+    assert any("->  (id=1)" in d.get("message", "") for _, d in events)
 
 
 @pytest.mark.asyncio
@@ -592,7 +582,7 @@ async def test_empty_sub_accounts_produce_an_empty_summary():
         """Every listing is empty."""
         return httpx.Response(200, json=[])
 
-    summary = await _make_fa_service(handler).run(dry_run=False, env="live")
+    summary = await _make_fa_service(handler).run(dry_run=False)
     assert summary.results == [] and summary.portfolios_scanned == 0
 
 
@@ -600,14 +590,14 @@ async def test_empty_sub_accounts_produce_an_empty_summary():
 
 @pytest.mark.asyncio
 async def test_run_emits_start_then_progress_events():
-    """run() emits a start event with mode and env, then progress messages naming each planned copy."""
+    """run() emits a start event with profile and mode, then progress messages naming each planned copy."""
     events = []
     service = _make_fa_service(_fa_handler(), emit=lambda t, **d: events.append((t, d)))
-    await service.run(dry_run=True, env="beta")
-    assert events[0] == ("start", {"profile": "faculty_awards", "mode": "DRY RUN", "env": "beta"})
+    await service.run(dry_run=True)
+    assert events[0] == ("start", {"profile": "faculty_awards", "mode": "DRY RUN"})
     messages = [d["message"] for t, d in events if t == "progress"]
     assert "Copies will be created in account 362" in messages
-    assert any("P-ART-101 -> FA-ART-101 (id=101)" in m for m in messages)
+    assert any("P-ART-101 -> P-ART-101 (id=101)" in m for m in messages)
 
 
 # ── Cancellation ────────────────────────────────────────────────────────────
@@ -628,7 +618,7 @@ async def test_cancel_during_copy_stops_further_canvas_writes():
         return _fa_handler()(request)
 
     service = _make_fa_service(handler, copy_poll_interval=0)
-    task = asyncio.create_task(service.run(dry_run=False, env="live"))
+    task = asyncio.create_task(service.run(dry_run=False))
     await asyncio.wait_for(polling.wait(), timeout=2)
     writes_at_cancel = list(writes)
     task.cancel()
@@ -636,3 +626,61 @@ async def test_cancel_during_copy_stops_further_canvas_writes():
         await task
     assert writes == writes_at_cancel
     assert len([w for w in writes if w.endswith("/courses")]) == 1
+
+
+# ── Missing sub-accounts: plain-English messages ─────────────────────────────
+
+def _missing_account(account_id, handler):
+    """Fake Canvas where GET /api/v1/accounts/<account_id> (and its course list) is a 404."""
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.startswith(f"/api/v1/accounts/{account_id}"):
+            return httpx.Response(404, json={"errors": [{"message": "The specified resource does not exist."}]})
+        return handler(request)
+
+    return wrapped
+
+
+@pytest.mark.asyncio
+async def test_missing_target_account_stops_the_run_with_a_plain_message():
+    """A target sub-account that doesn't exist ends the run before anything else, in plain words."""
+    from tools.portfolio_copy.exceptions import TargetAccountNotFoundError
+    handler, writes = _write_recorder(_missing_account(368, _tp_handler()))
+    # Build the client directly: _client_with_handler would answer the account check itself.
+    canvas = CanvasClient(base_url=BASE_URL, token=TOKEN,
+                          http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    service = PortfolioCopyService(canvas=canvas, profile=TENURE_PROMOTION)
+    with pytest.raises(TargetAccountNotFoundError) as info:
+        await service.run(dry_run=False, emails=["jsmith@example.edu"], overwrite=True)
+    message = str(info.value)
+    assert message == ("Sub-account 368 does not exist on canvas.test. "
+                       "Check the Target account ID. Nothing was changed in Canvas.")
+    assert "404" not in message and "{" not in message
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_missing_source_sub_account_warning_is_plain():
+    """A Faculty Awards source sub-account that doesn't exist gets a readable warning; the others still run."""
+    events = []
+    service = _make_fa_service(_missing_account(213, _fa_handler()), emit=lambda t, **d: events.append((t, d)))
+    summary = await service.run(dry_run=True)
+    warnings = [d["message"] for t, d in events if t == "warning"]
+    assert warnings == ["HSS Portfolios (sub-account 213) does not exist on canvas.test, so its portfolios were not copied."]
+    assert summary.sub_accounts_failed == ["HSS Portfolios"] and summary.portfolios_scanned == 1
+
+
+@pytest.mark.asyncio
+async def test_long_copy_reports_progress_every_30_seconds(monkeypatch):
+    """While Canvas is still copying, the progress line says so (state, minutes, when the tool gives up)."""
+    clock = iter(range(0, 10_000, 20))  # each clock read moves 20 s on
+    monkeypatch.setattr(canvas_ops.time, "monotonic", lambda: next(clock))
+    events = []
+    service = _make_tp_service(_tp_handler(migration_state="queued"), copy_poll_interval=0,
+                               copy_timeout_seconds=120, emit=lambda t, **d: events.append((t, d)))
+    summary = await service.run(dry_run=False, emails=["jsmith@example.edu"])
+    messages = [d["message"] for t, d in events if t == "progress"]
+    assert "Looking up the portfolio for jsmith@example.edu (1 of 1)" in messages
+    still = [m for m in messages if "Still copying" in m]
+    assert still and "Canvas says 'queued'" in still[0] and "stops waiting at 2 min" in still[0]
+    assert not summary.results[0].success
+    assert "had not finished the content copy after 2 min" in summary.results[0].error

@@ -80,14 +80,6 @@ class TestPostValidation:
         response = client.post("/api/canvas_tab_auditor", json=body)
         assert response.status_code == 422
 
-    def test_concurrency_out_of_range_returns_422(self, client, stub_work):
-        """Concurrency above 100 is rejected."""
-        response = client.post(
-            "/api/canvas_tab_auditor",
-            json={"tool_name": "Zoom", "term_ids": [121], "concurrency": 500},
-        )
-        assert response.status_code == 422
-
     def test_term_ids_accepted(self, client, stub_work):
         """Several term IDs in one request are accepted."""
         response = client.post(
@@ -96,14 +88,6 @@ class TestPostValidation:
         )
         assert response.status_code == 202
 
-    def test_zero_concurrency_returns_422(self, client, stub_work):
-        """Concurrency below 1 is rejected."""
-        response = client.post(
-            "/api/canvas_tab_auditor",
-            json={"tool_name": "Zoom", "term_ids": [121], "concurrency": 0},
-        )
-        assert response.status_code == 422
-
     def test_non_numeric_term_id_returns_422(self, client, stub_work):
         """A term ID that isn't a whole number is rejected."""
         response = client.post(
@@ -111,10 +95,10 @@ class TestPostValidation:
         )
         assert response.status_code == 422
 
-    def test_request_passed_to_orchestration_with_default_concurrency(
+    def test_request_passed_to_orchestration(
         self, client, registry, monkeypatch,
     ):
-        """The validated body, with concurrency defaulted to 20, is what the job receives."""
+        """The validated body is what the job receives; a stray concurrency field is dropped."""
         received = {}
 
         async def capture(job, request_data, *, canvas):
@@ -124,11 +108,11 @@ class TestPostValidation:
 
         monkeypatch.setattr("tools.canvas_tab_auditor.routes.run_tab_audit", capture)
         job_id = client.post(
-            "/api/canvas_tab_auditor", json={"tool_name": "Zoom", "term_ids": [121, 122]},
+            "/api/canvas_tab_auditor", json={"tool_name": "Zoom", "term_ids": [121, 122], "concurrency": 5},
         ).json()["job_id"]
         wait_for_job(registry, job_id)
 
-        assert received == {"tool_name": "Zoom", "term_ids": [121, 122], "concurrency": 20}
+        assert received == {"tool_name": "Zoom", "term_ids": [121, 122]}
 
 
 class TestPostResponseShape:

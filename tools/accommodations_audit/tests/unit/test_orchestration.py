@@ -227,6 +227,16 @@ class TestCourseScopedRun:
         assert row["sis_user_id"] == "S1"
         assert by_user[2]["has_accommodation"] is False
 
+    async def test_quiz_search_keeps_course_details_and_reconciles(self, repo, monkeypatch):
+        """One quiz still carries the course, so its SIS ID matches the CAS approval (not "missing")."""
+        monkeypatch.setattr(orch.report_store, "load_stored", lambda: _report([_approved()]))
+        result, _ = await _run({"course": "10", "quiz": "100", **CLASSIC_EXTRA_TIME})
+
+        row = next(r for r in result["rows"] if r["user_id"] == 1)
+        assert (row["course_name"], row["sis_course_id"], row["term_name"]) == (
+            "Ethics", "202610-PHL-212-OL-C", "Fall 2026")
+        assert result["reconciliation"]["summary"]["ok"] == 1
+
     async def test_test_student_rows_are_dropped(self, repo):
         """A student with no SIS user ID (Canvas's test student) is filtered out of the result."""
         result, _ = await _run({"course": "10", **CLASSIC_EXTRA_TIME})
@@ -620,6 +630,44 @@ class TestExtensionsReport:
         result, _ = await _run_ext({"course": "10", "engine": "classic"})
         assert [r["accommodation_type"] for r in result["rows"]] == ["extra_attempt"]
 
+    async def test_section_dates_are_the_baseline(self, ext_repo):
+        """On a quiz with dates per section, a student is compared with their own section's dates."""
+        from dataclasses import replace
+        from tools.accommodations_audit.models.canvas import SectionOverride
+
+        late_section = SectionOverride(override_id=7, section_id=55, due_at="2026-03-05T04:59:00Z",
+                                       unlock_at=None, lock_at=None)
+        quiz = _quiz_assignment(100, "Quiz 1", only_for=1, override_due="2026-03-04T04:59:00Z")
+        ext_repo.quiz_assignments = [replace(
+            quiz, only_visible_to_overrides=True, section_overrides=(late_section,),
+            other_override_count=1,
+        )]
+        section_calls = []
+
+        async def list_student_sections(*, course_id):
+            """Student 1 is in the section whose quiz is due Mar 5."""
+            section_calls.append(course_id)
+            return {1: frozenset({55})}
+
+        ext_repo.list_student_sections = list_student_sections
+        result, _ = await _run_ext({"course": "10", "engine": "all"})
+        # Due Mar 4 is earlier than the section's Mar 5, so it isn't an extension.
+        assert [r["accommodation_type"] for r in result["rows"]] == ["extra_attempt"]
+        assert section_calls == [10]
+
+    async def test_canvas_error_skips_the_course_with_a_warning(self, ext_repo):
+        """One course Canvas can't read is skipped and named; the report still finishes."""
+        from elearning_shared.exceptions import CanvasApiError
+
+        async def broken(**kwargs):
+            """Simulate a 500 on the course's submissions."""
+            raise CanvasApiError("Canvas API error 500", status_code=500)
+
+        ext_repo.list_submissions = broken
+        result, _ = await _run_ext({"course": "10", "engine": "classic"})
+        assert result["rows"] == []
+        assert any(w.startswith("Skipped ") and "500" in w for w in result["warnings"])
+
     async def test_reads_each_course_once_for_both_engines(self, ext_repo):
         """The Assignments call covers both engines, so it's made once per course."""
         await _run_ext({"course": "10", "engine": "all"})
@@ -629,6 +677,21 @@ class TestExtensionsReport:
         """A user search reports only the searched student's grants."""
         result, _ = await _run_ext({"user": "2", "engine": "classic"})
         assert [(r["user_id"], r["accommodation_type"]) for r in result["rows"]] == [(2, "extra_attempt")]
+
+    async def test_user_and_quiz_search_keeps_only_that_quiz(self, ext_repo):
+        """Student 1's extension is on quiz 100; searching them on quiz 102 finds nothing."""
+        on_100, _ = await _run_ext({"user": "1", "course": "10", "quiz": "100", "engine": "classic"})
+        assert [(r["user_id"], r["quiz_id"], r["accommodation_type"]) for r in on_100["rows"]] == [
+            (1, 100, "date_extension")]
+        on_102, _ = await _run_ext({"user": "1", "course": "10", "quiz": "102", "engine": "classic"})
+        assert on_102["rows"] == []
+
+    async def test_quiz_search_attempt_rows_keep_course_details(self, ext_repo):
+        """Attempt rows from a one-quiz search carry the course, like date-extension rows."""
+        result, _ = await _run_ext({"course": "10", "quiz": "100", "engine": "classic"})
+        attempts = [r for r in result["rows"] if r["accommodation_type"] == "extra_attempt"]
+        assert attempts and all(
+            (r["course_name"], r["sis_course_id"]) == ("Ethics", "202610-PHL-212-OL-C") for r in attempts)
 
     async def test_quiz_search_keeps_only_that_quiz(self, ext_repo):
         """A quiz search reports only that quiz's grants (quiz 102's only override is the test student's)."""
@@ -640,3 +703,40 @@ class TestExtensionsReport:
         _, job = await _run_ext({"course": "10", "engine": "classic"})
         assert _collapsed(job.types()) == ["progress", "start", "progress", "enrich"]
         assert _step_progress(job)[-1]["pct"] == 100
+
+
+async def test_lookups_run_together_once_per_id():
+    """Course and profile lookups are sent at once, one per distinct ID."""
+    import asyncio
+    from types import SimpleNamespace as NS
+
+    class Repo:
+        def __init__(self):
+            self.in_flight = self.peak = 0
+            self.course_calls, self.user_calls = [], []
+
+        async def _wait(self):
+            self.in_flight += 1
+            self.peak = max(self.peak, self.in_flight)
+            await asyncio.sleep(0.01)
+            self.in_flight -= 1
+
+        async def get_course_by_id(self, course_id):
+            self.course_calls.append(course_id)
+            await self._wait()
+            return NS(course_id=course_id)
+
+        async def get_user(self, user_id):
+            self.user_calls.append(user_id)
+            await self._wait()
+            return NS(sis_user_id=f"S{user_id}" if user_id != 3 else None)
+
+    repo = Repo()
+    steps = [NS(course_id=c, course=None) for c in (1, 2, 1, 3)]
+    courses = await orch._courses_from_steps(repo, steps)
+    assert set(courses) == {1, 2, 3} and sorted(repo.course_calls) == [1, 2, 3]
+    assert repo.peak == 3
+
+    repo.peak = 0
+    assert await orch._sis_ids_by_user(repo, [1, 2, 1, 3]) == {1: "S1", 2: "S2", 3: None}
+    assert sorted(repo.user_calls) == [1, 2, 3] and repo.peak == 3

@@ -2,13 +2,16 @@
 Where the dashboard keeps its files on disk.
 
 Everything the dashboard writes — the SQLite cache, logs, tool data
-(e.g. the accommodations approved report, LPI spreadsheets) and the
+(e.g. the accommodations approved report, LPI spreadsheets, ReadyGo
+run history) and the
 temporary working folders for download archives — hangs off one
 optional setting, ``CETL_DATA_DIR``:
 
     CETL_DATA_DIR=D:\\cetl-dashboard-data
 
     <CETL_DATA_DIR>\\cache\\cache.db        SQLite cache
+    <CETL_DATA_DIR>\\activity\\activity.db  who did what (back this up)
+    <CETL_DATA_DIR>\\permissions\\permissions.json  who may use which tools (back this up)
     <CETL_DATA_DIR>\\logs\\                 daily log files
     <CETL_DATA_DIR>\\data\\<tool>\\          per-tool data (back this up)
     <CETL_DATA_DIR>\\tmp\\                  job working folders (cleared at startup)
@@ -21,9 +24,9 @@ back to the original layout relative to the working directory
 (``cache.db``, ``logs/``, ``data/<tool>/``, system temp), so nothing
 changes for local development.
 
-Per-item overrides that predate this module still win when set:
-``CACHE_PATH``, ``LOG_DIR``, ``ACCOMMODATIONS_AUDIT_DATA_PATH``,
-``LPI_MANAGEMENT_DATA_PATH``.
+Per-item overrides still win when set: ``CACHE_PATH``,
+``ACTIVITY_DB_PATH``, ``PERMISSIONS_PATH``, ``LOG_DIR``, ``ACCOMMODATIONS_AUDIT_DATA_PATH``,
+``LPI_MANAGEMENT_DATA_PATH``, ``READYGO_DATA_PATH``.
 """
 
 from __future__ import annotations
@@ -55,6 +58,35 @@ def cache_path() -> Path:
     path = root / "cache" / "cache.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def activity_db_path() -> Path:
+    """
+    Activity log database: ``ACTIVITY_DB_PATH`` > ``<root>/activity/activity.db``
+    > ``activity.db``.
+    """
+    explicit = os.environ.get("ACTIVITY_DB_PATH", "").strip()
+    if explicit:
+        return Path(explicit)
+    root = data_root()
+    if root is None:
+        return Path("activity.db")
+    path = root / "activity" / "activity.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def permissions_path() -> Path:
+    """
+    Per-tool permissions file: ``PERMISSIONS_PATH`` >
+    ``<root>/permissions/permissions.json`` > ``permissions.json``.
+    Not created until an admin first saves permissions.
+    """
+    explicit = os.environ.get("PERMISSIONS_PATH", "").strip()
+    if explicit:
+        return Path(explicit)
+    root = data_root()
+    return (root / "permissions" / "permissions.json") if root else Path("permissions.json")
 
 
 def log_dir() -> Path:

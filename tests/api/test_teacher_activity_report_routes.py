@@ -53,7 +53,7 @@ def stub_work(monkeypatch):
         return {
             "rows": [_stub_row()],
             "stats": {
-                "term_id": request_data.get("term_id"), "env": request_data.get("env", "live"),
+                "term_id": request_data.get("term_id"),
                 "search_term": "-OL-", "row_count": 1, "course_count": 1, "teacher_count": 1,
                 "warning_count": 0,
             },
@@ -99,16 +99,16 @@ class TestPostValidation:
         assert response.json()["job_id"]
 
     def test_request_fields_reach_the_job(self, client, stub_work, registry):
-        """Optional overrides from the form are passed through to the orchestration unchanged."""
+        """Optional overrides from the form reach the orchestration; worker counts and env are not accepted."""
         job_id = _start(client, {"term_id": 5, "account_id": 3, "search_term": "-ONLINE-",
-                                 "max_workers": 4, "comment_workers": 2})
+                                 "max_workers": 4, "comment_workers": 2, "env": "beta"})
         wait_for_job(registry, job_id)
         sent = stub_work["request_data"]
         assert sent["term_id"] == 5
         assert sent["account_id"] == 3
         assert sent["search_term"] == "-ONLINE-"
-        assert (sent["max_workers"], sent["comment_workers"]) == (4, 2)
-        assert sent["env"] == "live"
+        assert "max_workers" not in sent and "comment_workers" not in sent
+        assert "env" not in sent
 
     def test_missing_term_id_returns_422(self, client, stub_work):
         """term_id is required."""
@@ -119,27 +119,6 @@ class TestPostValidation:
         """A term id that isn't a number is rejected."""
         response = client.post("/api/teacher_activity_report", json={"term_id": "fall"})
         assert response.status_code == 422
-
-    def test_invalid_env_returns_422(self, client, stub_work):
-        """Only 'live' and 'beta' are valid env values."""
-        response = client.post("/api/teacher_activity_report", json={"term_id": 1, "env": "staging"})
-        assert response.status_code == 422
-
-    def test_worker_counts_out_of_range_return_422(self, client, stub_work):
-        """max_workers above 50 is rejected."""
-        response = client.post("/api/teacher_activity_report", json={"term_id": 1, "max_workers": 999})
-        assert response.status_code == 422
-
-    def test_comment_workers_zero_returns_422(self, client, stub_work):
-        """comment_workers must be at least 1."""
-        response = client.post("/api/teacher_activity_report", json={"term_id": 1, "comment_workers": 0})
-        assert response.status_code == 422
-
-    def test_beta_env_accepted(self, client, stub_work):
-        """env='beta' passes validation (the run itself refuses it with a clear error)."""
-        response = client.post("/api/teacher_activity_report", json={"term_id": 1, "env": "beta"})
-        assert response.status_code == 202
-
 
 class TestConfig:
     def test_reports_auto_login_available(self, client, monkeypatch):
@@ -302,7 +281,7 @@ class TestDownload:
             """Fake run that produces no rows."""
             return {
                 "rows": [], "stats": {
-                    "term_id": 1, "env": "live", "search_term": "-OL-",
+                    "term_id": 1, "search_term": "-OL-",
                     "row_count": 0, "course_count": 0, "teacher_count": 0, "warning_count": 0,
                 }, "metrics": {},
             }

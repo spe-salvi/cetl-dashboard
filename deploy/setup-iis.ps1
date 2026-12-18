@@ -6,17 +6,21 @@
     Run as an administrator after the frontend has been published to
     <SiteDir> (DEPLOYMENT.md step 4). It:
 
-      1. Installs the IIS features Windows Authentication and URL Authorization
-         if they're missing, and checks URL Rewrite and ARR are installed.
+      1. Installs the IIS features Windows Authentication, URL Authorization and
+         ASP.NET 4.x if they're missing, and checks URL Rewrite and ARR are installed.
       2. Turns on the ARR proxy, with a 1-hour timeout (long downloads) and no
          response buffering (otherwise live job progress freezes).
       3. Creates the site: https on 443 for <HostName> when -CertThumbprint is
          given, otherwise a temporary http binding on 80 for testing.
       4. Turns on Windows Authentication, turns off anonymous access, and only
          allows members of <AllowedGroup>.
+      5. Sets the site's app pool to .NET CLR v4.0, Integrated mode, so IIS can
+         run App_Code\RemoteUserModule.cs (published with the frontend), which
+         passes the signed-in user to the backend. Without ASP.NET and this
+         app pool, every page fails once that web.config is published.
 
-    The /api forwarding and page-refresh rules are in web.config, which is
-    published with the frontend; this script doesn't add them.
+    The /api forwarding and page-refresh rules, and the user module, are in
+    web.config, which is published with the frontend; this script doesn't add them.
 
     Safe to re-run, e.g. with -CertThumbprint once IT has installed the certificate.
 
@@ -35,11 +39,10 @@ param(
     [string] $SiteDir        = "C:\inetpub\dashboard"
 )
 $ErrorActionPreference = "Stop"
-$appcmd = Join-Path $env:windir "system32\inetsrv\appcmd.exe"
 $apphost = "MACHINE/WEBROOT/APPHOST"
 
 "--- IIS features"
-foreach ($feature in "Web-Windows-Auth", "Web-Url-Auth") {
+foreach ($feature in "Web-Windows-Auth", "Web-Url-Auth", "Web-Asp-Net45") {
     if ((Get-WindowsFeature $feature).Installed) { "present  $feature" }
     else { Install-WindowsFeature $feature | Out-Null; "installed $feature" }
 }
@@ -50,8 +53,12 @@ if ($modules -notcontains "ApplicationRequestRouting")  { throw "Application Req
 "present  URL Rewrite, ARR"
 
 "--- ARR proxy"
-& $appcmd set config -section:system.webServer/proxy /enabled:"True" /timeout:"01:00:00" /responseBufferLimit:"0" /commit:apphost | Out-Null
-if ($LASTEXITCODE) { throw "Could not configure the ARR proxy" }
+# Through the same WebAdministration provider as every later step: changing the
+# file with appcmd here can make the next step fail with "the file has changed on disk".
+$proxy = "system.webServer/proxy"
+Set-WebConfigurationProperty -PSPath $apphost -Filter $proxy -Name enabled -Value $true
+Set-WebConfigurationProperty -PSPath $apphost -Filter $proxy -Name timeout -Value "01:00:00"
+Set-WebConfigurationProperty -PSPath $apphost -Filter $proxy -Name responseBufferLimit -Value 0
 "enabled  proxy (timeout 1h, no response buffering)"
 
 "--- Site"
@@ -93,6 +100,13 @@ if (-not ($rules | Where-Object { $_.roles -eq $AllowedGroup })) {
     Add-WebConfigurationProperty -PSPath $apphost -Location $SiteName -Filter $authz -Name "." -Value @{ accessType = "Allow"; roles = $AllowedGroup }
 }
 "allowed  $AllowedGroup only"
+
+"--- Signed-in user to backend"
+# App_Code\RemoteUserModule.cs needs a managed (.NET v4.0) Integrated app pool.
+$pool = (Get-Item "IIS:\Sites\$SiteName").applicationPool
+Set-ItemProperty "IIS:\AppPools\$pool" -Name managedRuntimeVersion -Value "v4.0"
+Set-ItemProperty "IIS:\AppPools\$pool" -Name managedPipelineMode -Value "Integrated"
+"set      app pool $pool to .NET CLR v4.0, Integrated"
 
 ""
 "Done. Test from your own PC: open the site, sign in, refresh a tool page, run a small job."

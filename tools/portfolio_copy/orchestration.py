@@ -6,11 +6,7 @@ Adapts the reference's own polling-only ``api/routes.py``/
 (``elearning_shared.jobs.Job``/``JobRegistry``), mirroring
 ``portfolio_provisioning/orchestration.py``.
 
-Resolves which CanvasClient to use for the requested ``env`` — "live"
-reuses the DI-injected shared client, "beta"/"test" build a fresh
-client against that tier's URL/token but borrow the injected client's
-connection pool and cache (nothing to close afterward) — same pattern
-as ``ms_lti_report``'s ``_resolve_client``.
+Always runs against live Canvas through the DI-injected shared client.
 """
 
 from __future__ import annotations
@@ -28,33 +24,6 @@ from tools.portfolio_copy.service import PortfolioCopyService
 logger = logging.getLogger(__name__)
 
 
-def resolve_client(env: str, canvas: CanvasClient) -> CanvasClient:
-    """
-    live -> the shared, DI-injected client (CANVAS_BASE_URL/CANVAS_TOKEN).
-    beta -> a fresh client against CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA.
-    test -> a fresh client against CANVAS_BASE_URL_TEST/CANVAS_TOKEN_TEST.
-
-    beta/test clients share the injected client's connection pool and
-    cache. Not owned (http_client is borrowed), so nothing needs
-    closing afterward.
-    """
-    if env == "beta":
-        return CanvasClient(
-            base_url=tool_settings.canvas_base_url_beta,
-            token=tool_settings.canvas_token_beta,
-            cache=canvas._cache,
-            http_client=canvas.http_client,
-        )
-    if env == "test":
-        return CanvasClient(
-            base_url=tool_settings.canvas_base_url_test,
-            token=tool_settings.canvas_token_test,
-            cache=canvas._cache,
-            http_client=canvas.http_client,
-        )
-    return canvas
-
-
 def _row_dict(r) -> dict:
     """Flatten one CopyResult into the plain dict stored in the job result and served by /rows."""
     return {
@@ -65,6 +34,7 @@ def _row_dict(r) -> dict:
         "error": r.error,
         "email": r.email,
         "username": r.username,
+        "deleted_ids": list(r.deleted_ids),
     }
 
 
@@ -72,10 +42,10 @@ async def run_portfolio_copy(
     job: Job,
     profile: CopyProfile,
     dry_run: bool,
-    env: str,
     emails: list[str] | None,
     *,
     canvas: CanvasClient,
+    overwrite: bool = False,
 ) -> dict:
     """
     Execute a portfolio-copy run as a background job.
@@ -87,37 +57,36 @@ async def run_portfolio_copy(
         CopyResult (see _row_dict) — the shape the frontend's results
         table consumes.
     """
-    client = resolve_client(env, canvas)
-
     def emit(event_type: str, **data) -> None:
         """Forward a service progress event onto the job's SSE stream."""
         job.emit(event_type, **data)
 
     service = PortfolioCopyService(
-        canvas=client,
+        canvas=canvas,
         profile=profile,
         emit=emit,
         copy_poll_interval=tool_settings.copy_poll_interval,
         copy_timeout_seconds=tool_settings.copy_timeout_seconds,
     )
 
-    summary: RunSummary = await service.run(dry_run=dry_run, env=env, emails=emails)
+    summary: RunSummary = await service.run(dry_run=dry_run, emails=emails, overwrite=overwrite)
 
     logger.info(
-        "portfolio_copy run complete: profile=%s env=%s scanned=%d not_found=%d succeeded=%d failed=%d",
-        summary.profile, summary.env, summary.portfolios_scanned,
+        "portfolio_copy run complete: profile=%s scanned=%d not_found=%d succeeded=%d failed=%d",
+        summary.profile, summary.portfolios_scanned,
         summary.portfolios_not_found, summary.copies_succeeded, summary.copies_failed,
     )
 
     summary_dict = {
         "dry_run": summary.dry_run,
-        "env": summary.env,
         "profile": summary.profile,
         "portfolios_scanned": summary.portfolios_scanned,
         "portfolios_not_found": summary.portfolios_not_found,
         "copies_succeeded": summary.copies_succeeded,
         "copies_failed": summary.copies_failed,
         "sub_accounts_failed": list(summary.sub_accounts_failed),
+        "overwrite": summary.overwrite,
+        "old_courses_deleted": summary.old_courses_deleted,
     }
 
     return {

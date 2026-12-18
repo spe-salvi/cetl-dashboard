@@ -9,7 +9,7 @@ import pytest
 
 from elearning_shared.clients.canvas_client import CanvasClient
 from elearning_shared.jobs import JobRegistry, JobStatus
-from tools.readygo_feed.orchestration import PER_PAGE, _resolve_client, run_readygo_feed
+from tools.readygo_feed.orchestration import PER_PAGE, run_readygo_feed
 
 
 def _course(course_id, code, sis_id=None, teachers=1, students=0):
@@ -26,9 +26,10 @@ def _course(course_id, code, sis_id=None, teachers=1, students=0):
     }
 
 
-def _mock_canvas(courses=None, enrollments=None):
+def _mock_canvas(courses=None, enrollments=None, term_name="Fall 2026"):
     """
-    An AsyncMock CanvasClient whose course listing returns `courses`.
+    An AsyncMock CanvasClient whose course listing returns `courses` and
+    whose term lookup returns a term named `term_name`.
 
     The per-course enrollments check serves `enrollments[course_id]` (a list
     of enrollment dicts) when given; otherwise it serves one active
@@ -53,7 +54,14 @@ def _mock_canvas(courses=None, enrollments=None):
             )
         raise AssertionError(f"unexpected path: {path}")
 
+    async def get_json(path, params=None):
+        """Serve the single-term lookup; fail loudly on anything else."""
+        if "/terms/" in path:
+            return {"id": int(path.split("/")[-1]), "name": term_name}
+        raise AssertionError(f"unexpected path: {path}")
+
     canvas.get_paginated_json.side_effect = get_paginated_json
+    canvas.get_json.side_effect = get_json
     canvas._cache = None
     canvas.http_client = object()
     return canvas
@@ -84,7 +92,7 @@ def canvas_env(monkeypatch):
     monkeypatch.setenv("CANVAS_ACCOUNT_ID", "1")
     monkeypatch.setenv("CANVAS_BASE_URL", "https://canvas.test")
     monkeypatch.setenv("CANVAS_TOKEN", "tok")
-    for key in ("READYGO_DEFAULT_TERM", "READYGO_SEARCH_TERM", "READYGO_SEMESTER_TYPE"):
+    for key in ("READYGO_DEFAULT_TERM", "READYGO_SEARCH_TERM"):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -115,7 +123,7 @@ class TestRunReadyGoFeed:
         assert job.result["stats"]["term_id"] == 101
 
     async def test_successful_run_builds_fa_sp_segments(self):
-        """A fa-sp run returns the three fa-sp segments with their rows."""
+        """A fall term returns the three fa-sp segments with their rows."""
         canvas = _mock_canvas(
             courses=[
                 _course(1, "THE-501-OL-1A"),
@@ -127,7 +135,7 @@ class TestRunReadyGoFeed:
         job = registry.submit(
             tool="readygo_feed",
             work=lambda j: run_readygo_feed(
-                j, {"term_id": 101, "semester_type": "fa-sp"}, canvas=canvas,
+                j, {"term_id": 101}, canvas=canvas,
             ),
         )
         await job._task
@@ -139,17 +147,18 @@ class TestRunReadyGoFeed:
         assert grad_ol_one["count"] == 1
         assert grad_ol_one["rows"][0]["sisCourseIds"] == "THE-501-OL-1A"
 
-    async def test_summer_produces_five_segments(self):
-        """A summer run returns all five segments in order."""
-        canvas = _mock_canvas(courses=[_course(1, "PHI-201-OL-1C")])
+    async def test_summer_term_produces_five_segments(self):
+        """A term named Summer returns all five segments in order."""
+        canvas = _mock_canvas(courses=[_course(1, "PHI-201-OL-1C")], term_name="Summer 2027")
         registry = JobRegistry()
         job = registry.submit(
             tool="readygo_feed",
             work=lambda j: run_readygo_feed(
-                j, {"term_id": 101, "semester_type": "summer"}, canvas=canvas,
+                j, {"term_id": 101}, canvas=canvas,
             ),
         )
         await job._task
+        assert job.result["stats"]["semester_type"] == "summer"
         labels = [s["label"] for s in job.result["segments"]]
         assert labels == [
             "grad_ol_one", "grad_ol_two",
@@ -198,30 +207,13 @@ class TestRunReadyGoFeed:
         progress = [e for e in events if e.type == "progress"]
         assert any(e.data.get("pct") == 100 for e in progress)
 
-    async def test_beta_env_builds_separate_client(self, monkeypatch):
-        """env=beta queries the beta client and never touches the live one."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "beta-tok")
-
-        beta_canvas = _mock_canvas(courses=[])
-        monkeypatch.setattr(
-            "tools.readygo_feed.orchestration.CanvasClient",
-            lambda **kwargs: beta_canvas,
-        )
-
+    async def test_stray_env_still_queries_the_injected_live_client(self):
+        """An old request's env=beta is ignored: the run always uses the injected (live) client."""
         live_canvas = _mock_canvas(courses=[_course(1, "THE-501-OL-1A")])
-
-        registry = JobRegistry()
-        job = registry.submit(
-            tool="readygo_feed",
-            work=lambda j: run_readygo_feed(
-                j, {"term_id": 101, "env": "beta"}, canvas=live_canvas,
-            ),
-        )
-        await job._task
-        assert job.result["stats"]["env"] == "beta"
-        live_canvas.get_paginated_json.assert_not_awaited()
-        beta_canvas.get_paginated_json.assert_awaited()
+        job = await _run({"term_id": 101, "env": "beta"}, live_canvas)
+        assert job.status == JobStatus.SUCCEEDED
+        live_canvas.get_paginated_json.assert_awaited()
+        assert "env" not in job.result["stats"]
 
 
 class TestCourseListingRequest:
@@ -246,16 +238,13 @@ class TestCourseListingRequest:
         args, _ = canvas.get_paginated_json.call_args
         assert args[0] == "/api/v1/accounts/1/courses"
 
-    async def test_env_defaults_used_for_search_term_and_semester_type(self, monkeypatch):
-        """READYGO_SEARCH_TERM / READYGO_SEMESTER_TYPE apply when the request leaves them blank."""
+    async def test_env_default_used_for_search_term(self, monkeypatch):
+        """READYGO_SEARCH_TERM applies when the request leaves the search term blank."""
         monkeypatch.setenv("READYGO_SEARCH_TERM", "-HY-")
-        monkeypatch.setenv("READYGO_SEMESTER_TYPE", "summer")
         canvas = _mock_canvas(courses=[])
-        job = await _run({"term_id": 101}, canvas)
+        await _run({"term_id": 101}, canvas)
         _, kwargs = canvas.get_paginated_json.call_args
         assert kwargs["params"]["search_term"] == "-HY-"
-        assert job.result["stats"]["semester_type"] == "summer"
-        assert len(job.result["segments"]) == 5
 
     async def test_paginates_with_original_filters_through_real_client(self):
         """
@@ -268,6 +257,8 @@ class TestCourseListingRequest:
             """Fake Canvas: page 1 links to a filter-less next URL; page 2 is the last."""
             if request.url.path.endswith("/enrollments"):
                 return httpx.Response(200, json=[{"type": "StudentEnrollment", "enrollment_state": "active"}])
+            if "/terms/" in request.url.path:
+                return httpx.Response(200, json={"id": 101, "name": "Fall 2026"})
             seen.append(request.url.params)
             page = request.url.params.get("page")
             if page == "1":
@@ -280,7 +271,7 @@ class TestCourseListingRequest:
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             client = CanvasClient(base_url="https://canvas.test", token="tok", http_client=http)
-            job = await _run({"term_id": 101, "semester_type": "fa-sp"}, client)
+            job = await _run({"term_id": 101}, client)
 
         assert job.status == JobStatus.SUCCEEDED
         assert job.result["stats"]["total_courses"] == 2
@@ -315,11 +306,11 @@ class TestCourseParsing:
     async def test_stats_shape(self):
         """The result stats echo the run inputs and per-segment counts."""
         canvas = _mock_canvas(courses=[_course(1, "THE-501-OL-1A")])
-        job = await _run({"term_id": 101, "search_term": "-OL-", "semester_type": "fa-sp"}, canvas)
+        job = await _run({"term_id": 101, "search_term": "-OL-"}, canvas)
         stats = job.result["stats"]
         assert stats == {
-            "env": "live",
             "term_id": 101,
+            "term_name": "Fall 2026",
             "semester_type": "fa-sp",
             "search_term": "-OL-",
             "total_courses": 1,
@@ -329,6 +320,7 @@ class TestCourseParsing:
                 {"label": "grad_ol_two", "count": 0},
                 {"label": "ol_long", "count": 0},
             ],
+            "compared_with": None,
         }
         assert "metrics" in job.result
 
@@ -340,7 +332,7 @@ class TestEmptyCourses:
             _course(1, "THE-501-OL-1A"),
             _course(2, "THE-502-OL-1A", teachers=0, students=0),
         ])
-        job = await _run({"term_id": 101, "semester_type": "fa-sp"}, canvas)
+        job = await _run({"term_id": 101}, canvas)
         all_ids = [r["sisCourseIds"] for s in job.result["segments"] for r in s["rows"]]
         assert all_ids == ["THE-501-OL-1A"]
         assert job.result["stats"]["total_courses"] == 1
@@ -430,6 +422,128 @@ class TestEmptyCourses:
         assert job.result["stats"]["skipped_empty"] == 1
 
 
+class TestSemesterTypeFromTerm:
+    async def test_term_looked_up_in_the_request_account(self):
+        """The term is read from the same account the courses are listed in."""
+        canvas = _mock_canvas(courses=[])
+        await _run({"term_id": 101, "account_id": 55}, canvas)
+        canvas.get_json.assert_awaited_once_with("/api/v1/accounts/55/terms/101")
+
+    async def test_stray_semester_type_in_request_is_ignored(self):
+        """An old client's semester_type can't override what the term name says."""
+        canvas = _mock_canvas(courses=[], term_name="Spring 2027")
+        job = await _run({"term_id": 101, "semester_type": "summer"}, canvas)
+        assert job.result["stats"]["semester_type"] == "fa-sp"
+        assert len(job.result["segments"]) == 3
+
+    async def test_term_name_shown_in_start_message(self):
+        """The start event names the term rather than its id."""
+        canvas = _mock_canvas(courses=[], term_name="Summer 2027")
+        registry = JobRegistry()
+        job = registry.submit(
+            tool="readygo_feed",
+            work=lambda j: run_readygo_feed(j, {"term_id": 101}, canvas=canvas),
+        )
+        events = [e async for e in job.stream()]
+        start = next(e for e in events if e.type == "start")
+        assert "Summer 2027" in start.data["message"]
+
+    async def test_unnamed_term_falls_back_to_fa_sp(self):
+        """A term with no name gets the fall/spring segments."""
+        canvas = _mock_canvas(courses=[], term_name=None)
+        job = await _run({"term_id": 101}, canvas)
+        assert job.result["stats"]["semester_type"] == "fa-sp"
+        assert job.result["stats"]["term_name"] is None
+
+
+def _segment(job, label):
+    """One segment payload of a finished job's result."""
+    return next(s for s in job.result["segments"] if s["label"] == label)
+
+
+class TestComparisonWithPreviousRun:
+    async def test_first_run_of_a_term_has_no_changes(self):
+        """With no earlier run of the term, segments carry no changes and nothing is compared."""
+        job = await _run({"term_id": 101}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        assert job.result["stats"]["compared_with"] is None
+        assert all("changes" not in s for s in job.result["segments"])
+
+    async def test_second_run_lists_added_and_removed_courses(self):
+        """A rerun of the same term lists what entered and left each segment."""
+        first = await _run({"term_id": 101}, _mock_canvas(courses=[
+            _course(1, "THE-501-OL-1A"), _course(2, "THE-502-OL-1A"),
+        ]))
+        second = await _run({"term_id": 101}, _mock_canvas(courses=[
+            _course(2, "THE-502-OL-1A"), _course(3, "THE-503-OL-1A"),
+        ]))
+
+        assert second.result["stats"]["compared_with"] == {
+            "run_at": first.created_at.isoformat(), "job_id": first.id,
+        }
+        changes = _segment(second, "grad_ol_one")["changes"]
+        assert changes["added"] == 1 and changes["removed"] == 1
+        assert changes["rows"] == [
+            {"change": "added", "sisCourseIds": "THE-503-OL-1A", "courseCode": "THE-503-OL-1A", "canvasCourseId": 3},
+            {"change": "removed", "sisCourseIds": "THE-501-OL-1A", "courseCode": "THE-501-OL-1A", "canvasCourseId": 1},
+        ]
+        # Unchanged segments still get an (empty) changes list.
+        assert _segment(second, "ol_long")["changes"] == {"rows": [], "added": 0, "removed": 0}
+
+    async def test_compares_with_the_most_recent_run_only(self):
+        """The third run is compared with the second, not the first."""
+        await _run({"term_id": 101}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        second = await _run({"term_id": 101}, _mock_canvas(courses=[_course(2, "THE-502-OL-1A")]))
+        third = await _run({"term_id": 101}, _mock_canvas(courses=[_course(2, "THE-502-OL-1A")]))
+        assert third.result["stats"]["compared_with"]["job_id"] == second.id
+        assert _segment(third, "grad_ol_one")["changes"]["rows"] == []
+
+    async def test_other_terms_are_never_compared(self):
+        """Fall 2026 is not compared with Summer 2026 or Fall 2025, only with Fall 2026."""
+        await _run({"term_id": 101}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")], term_name="Fall 2025"))
+        await _run({"term_id": 102}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")], term_name="Summer 2026"))
+        fall26 = await _run({"term_id": 103}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")], term_name="Fall 2026"))
+        assert fall26.result["stats"]["compared_with"] is None
+
+    async def test_different_search_term_is_not_compared(self):
+        """A run with another search term matches other courses, so it isn't a baseline."""
+        await _run({"term_id": 101, "search_term": "-OL-"}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        job = await _run({"term_id": 101, "search_term": "-HY-"}, _mock_canvas(courses=[]))
+        assert job.result["stats"]["compared_with"] is None
+
+    async def test_different_account_is_not_compared(self):
+        """The same term id under another account is a separate history."""
+        await _run({"term_id": 101, "account_id": 55}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        job = await _run({"term_id": 101}, _mock_canvas(courses=[]))
+        assert job.result["stats"]["compared_with"] is None
+
+    async def test_failed_run_is_not_saved(self):
+        """A run that fails never becomes the baseline."""
+        canvas = _mock_canvas(courses=[_course(1, "THE-501-OL-1A")])
+        canvas.get_paginated_json.side_effect = RuntimeError("canvas down")
+        failed = await _run({"term_id": 101}, canvas)
+        assert failed.status == JobStatus.FAILED
+        job = await _run({"term_id": 101}, _mock_canvas(courses=[]))
+        assert job.result["stats"]["compared_with"] is None
+
+    async def test_unreadable_history_is_ignored_and_replaced(self, run_history_dir):
+        """A damaged saved run doesn't fail the next run; that run replaces it."""
+        run_history_dir.mkdir(parents=True)
+        (run_history_dir / "1-101-ol.json").write_text("{not json", encoding="utf-8")
+        job = await _run({"term_id": 101}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        assert job.status == JobStatus.SUCCEEDED
+        assert job.result["stats"]["compared_with"] is None
+        again = await _run({"term_id": 101}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        assert again.result["stats"]["compared_with"]["job_id"] == job.id
+
+    async def test_save_failure_does_not_fail_the_run(self, monkeypatch):
+        """If the history can't be written, the run still succeeds with its files."""
+        def refuse(_snapshot):
+            raise OSError("disk full")
+        monkeypatch.setattr("tools.readygo_feed.orchestration.history.save_run", refuse)
+        job = await _run({"term_id": 101}, _mock_canvas(courses=[_course(1, "THE-501-OL-1A")]))
+        assert job.status == JobStatus.SUCCEEDED
+
+
 class TestCanvasFailures:
     async def test_canvas_403_fails_the_job_with_message(self):
         """A 403 on the course listing fails the whole run (there's nothing to segment)."""
@@ -444,31 +558,3 @@ class TestCanvasFailures:
 
         assert job.status == JobStatus.FAILED
         assert job.error
-
-
-class TestResolveClient:
-    def test_live_returns_injected_client(self):
-        """env=live reuses the DI-injected client unchanged."""
-        canvas = _mock_canvas()
-        assert _resolve_client("live", canvas) is canvas
-
-    async def test_beta_borrows_pool_and_cache(self, monkeypatch):
-        """env=beta builds a beta-URL client that shares the injected pool and cache."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test/")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "beta-tok")
-        async with httpx.AsyncClient() as http:
-            live = CanvasClient(base_url="https://canvas.test", token="tok", http_client=http)
-            beta = _resolve_client("beta", live)
-            assert beta is not live
-            assert beta.http_client is http
-            assert beta._base_url == "https://beta.canvas.test"
-            assert beta._cache is live._cache
-
-    def test_beta_without_credentials_raises_config_error(self, monkeypatch):
-        """env=beta with no beta credentials raises ConfigError rather than querying live."""
-        from elearning_shared.exceptions import ConfigError
-
-        monkeypatch.delenv("CANVAS_BASE_URL_BETA", raising=False)
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        with pytest.raises(ConfigError):
-            _resolve_client("beta", _mock_canvas())

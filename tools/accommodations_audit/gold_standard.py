@@ -1,5 +1,5 @@
 """
-Parser for the Center for Academic Success (CAS) approved-accommodations report.
+Parser for the Center for Student Success (CAS) approved-accommodations report.
 
 CAS exports an xlsx of every request they've processed, across every
 accommodation type they track — housing, dining, classroom, testing, and

@@ -43,7 +43,6 @@ Form inputs:
 - **Course SIS IDs**: one per line or comma-separated, e.g. `202610-PHL-212-A`. Duplicates are searched once.
 - **Search**: *Custom string*, or *Library link fragments (built-in list)*.
 - **Search string** (custom mode only): the text to find. Matching ignores case.
-- **Concurrency** (1–20, default 20): how many courses are searched at once.
 
 While it runs, the sidebar shows a progress bar ("Searched 3/10 course(s)"). When it
 finishes you see:
@@ -65,7 +64,7 @@ All paths are under `/api/canvas_string_search`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `` (no suffix) | Start a search. Body: `course_sis_ids` (required, ≥1), `search_type` (`string`/`library`), `search_string` (required in string mode), `account_id`, `concurrency` (1–20). Returns `202 {job_id}`; invalid input returns 422. |
+| POST | `` (no suffix) | Start a search. Body: `course_sis_ids` (required, ≥1), `search_type` (`string`/`library`), `search_string` (required in string mode), `account_id`. Returns `202 {job_id}`; invalid input returns 422. |
 | GET | `/{job_id}` | Job snapshot. The result's `rows` is replaced by `row_count`. |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then one of `result` / `error` / `cancelled`. |
 | GET | `/{job_id}/rows` | All matched rows as JSON. Returns 409 until the job has succeeded. |
@@ -94,7 +93,7 @@ The job result is `{rows, stats, metrics}`. `stats` holds `search_type`,
    `run_string_search` to the shared `JobRegistry`.
 2. `orchestration.run_string_search` removes duplicate SIS IDs, picks the search terms
    (the user's string, or every library fragment), and searches the courses
-   concurrently, limited by an `asyncio.Semaphore(concurrency)`.
+   concurrently, limited by an `asyncio.Semaphore` of 20.
 3. For each course and each term, `service.string_find` does the following:
    - Resolves the SIS ID with `GET /api/v1/accounts/:account_id/courses/sis_course_id:<id>`
      (URL-encoded). A 404 means the course is "not found".

@@ -19,7 +19,12 @@ from elearning_shared.config import settings
 from elearning_shared.jobs import Job
 from elearning_shared.metrics import RunMetrics
 
-from tools.respondus_settings.service import CourseAuditResult, RespondusSettingsService
+from tools.respondus_settings.service import (
+    DEFAULT_CONCURRENCY,
+    CourseAuditResult,
+    CourseInfo,
+    RespondusSettingsService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +44,46 @@ def _build_summary_row(result: CourseAuditResult) -> dict:
         "has_classic_quiz": "Classic Quiz" in existing_types,
         "has_new_quiz": "New Quiz" in existing_types,
     }
+
+
+async def audit_courses(
+    job: Job, svc: RespondusSettingsService, courses: list[CourseInfo], *, desc: str,
+) -> list[CourseAuditResult]:
+    """
+    Audit every course concurrently, emitting a ``warning`` per course that
+    failed and a ``progress`` event about every 5% of courses. Used by the
+    audit and by the update's Prepare.
+    """
+    total = len(courses)
+    job.emit("progress", completed=0, total=total, pct=0, desc=desc)
+    results: list[CourseAuditResult] = []
+    progress_step = max(1, total // 20)
+    tasks = [asyncio.ensure_future(svc.audit_course(c)) for c in courses]
+    try:
+        for coro in asyncio.as_completed(tasks):
+            result = await coro
+            results.append(result)
+            if result.error_message is not None:
+                job.emit(
+                    "warning",
+                    message=(
+                        f"Could not audit course {result.course.sis_course_id} "
+                        f"({result.course.course_id}): {result.error_message}"
+                    ),
+                )
+            completed = len(results)
+            if completed % progress_step == 0 or completed == total:
+                job.emit(
+                    "progress", completed=completed, total=total,
+                    pct=int(completed / total * 100), desc=desc,
+                )
+    finally:
+        # On cancellation, stop the course audits still queued or in flight
+        # instead of letting them keep calling Canvas in the background.
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+    return results
 
 
 async def run_respondus_audit(
@@ -62,14 +107,14 @@ async def run_respondus_audit(
     metrics.register_canvas_client(canvas)
 
     term_ids = request_data["term_ids"]
-    concurrency = request_data.get("concurrency", 20)
+    delivery = request_data.get("delivery", "online")
 
     svc = RespondusSettingsService(
-        canvas, account_id=settings.canvas_account_id, concurrency=concurrency,
+        canvas, account_id=settings.canvas_account_id, concurrency=DEFAULT_CONCURRENCY,
     )
 
     job.emit("start", message="Fetching courses...")
-    courses = await svc.list_courses(term_ids)
+    courses = await svc.list_courses(term_ids, delivery)
     total = len(courses)
 
     if total == 0:
@@ -80,35 +125,7 @@ async def run_respondus_audit(
             "metrics": metrics.snapshot(),
         }
 
-    job.emit("progress", completed=0, total=total, pct=0, desc="Auditing courses")
-
-    results: list[CourseAuditResult] = []
-    progress_step = max(1, total // 20)
-    tasks = [asyncio.ensure_future(svc.audit_course(c)) for c in courses]
-    try:
-        for coro in asyncio.as_completed(tasks):
-            result = await coro
-            results.append(result)
-            if result.error_message is not None:
-                job.emit(
-                    "warning",
-                    message=(
-                        f"Could not audit course {result.course.sis_course_id} "
-                        f"({result.course.course_id}): {result.error_message}"
-                    ),
-                )
-            completed = len(results)
-            if completed % progress_step == 0 or completed == total:
-                job.emit(
-                    "progress", completed=completed, total=total,
-                    pct=int(completed / total * 100), desc="Auditing courses",
-                )
-    finally:
-        # On cancellation, stop the course audits still queued or in flight
-        # instead of letting them keep calling Canvas in the background.
-        for task in tasks:
-            if not task.done():
-                task.cancel()
+    results = await audit_courses(job, svc, courses, desc="Auditing courses")
 
     error_rows, item_rows, summary_rows = [], [], []
     api_error_count = 0

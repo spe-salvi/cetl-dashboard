@@ -16,8 +16,16 @@ from elearning_shared.config import settings as shared_settings
 from elearning_shared.jobs import Job
 from elearning_shared.metrics import RunMetrics
 
+from tools.readygo_feed import history
 from tools.readygo_feed.config import settings as tool_settings
-from tools.readygo_feed.service import Course, build_segments, segment_rows, split_by_people
+from tools.readygo_feed.service import (
+    Course,
+    build_segments,
+    segment_changes,
+    segment_rows,
+    semester_type_for_term,
+    split_by_people,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,25 +72,6 @@ async def _count_active_people(client: CanvasClient, courses: list[Course]) -> N
     await asyncio.gather(*(count(c) for c in courses))
 
 
-def _resolve_client(env: str, canvas: CanvasClient) -> CanvasClient:
-    """
-    Pick the Canvas client for the requested instance.
-
-    live -> the shared, DI-injected client (CANVAS_BASE_URL/CANVAS_TOKEN).
-    beta -> a fresh client against CANVAS_BASE_URL_BETA/CANVAS_TOKEN_BETA,
-    sharing the injected client's connection pool and cache. Not owned
-    (http_client is borrowed), so nothing needs closing afterward.
-    """
-    if env == "beta":
-        return CanvasClient(
-            base_url=tool_settings.canvas_base_url_beta,
-            token=tool_settings.canvas_token_beta,
-            cache=canvas._cache,
-            http_client=canvas.http_client,
-        )
-    return canvas
-
-
 async def run_readygo_feed(
     job: Job,
     request_data: dict,
@@ -92,32 +81,45 @@ async def run_readygo_feed(
     """
     Execute one feed-generation run: fetch the term's matching online
     courses, drop any with no active teacher and no active student, split by grad/undergrad, and divide into the ReadyGo
-    segments appropriate for the semester type.
+    segments appropriate for the term (summer if its name says Summer,
+    otherwise fall/spring).
+
+    If an earlier run of the same term (same account and search term) was
+    saved, each segment also gets ``changes``: the courses added to and
+    removed from it since that run. Every finished run is then saved as the
+    one the next run of the term compares with (see history.py).
 
     Returns
     -------
     dict
-        ``{"segments": [{"label", "count", "rows"}, ...], "stats": {...},
+        ``{"segments": [{"label", "count", "rows", "changes"?}, ...],
+        "stats": {..., "compared_with": {"run_at", "job_id"} | None},
         "metrics": {...}}``.
     """
     metrics = RunMetrics()
 
-    env = request_data.get("env", "live")
     account_id = request_data.get("account_id") or shared_settings.canvas_account_id
     term_id = request_data.get("term_id") or tool_settings.default_term
     if not term_id:
         raise ValueError(
             "term_id is required (no request term_id and no READYGO_DEFAULT_TERM configured)."
         )
-    semester_type = request_data.get("semester_type") or tool_settings.semester_type
     search_term = request_data.get("search_term") or tool_settings.search_term
 
-    client = _resolve_client(env, canvas)
-    metrics.register_canvas_client(client)
+    metrics.register_canvas_client(canvas)
 
-    job.emit("start", message=f"Fetching courses for term {term_id} ({search_term})...")
+    # The term's name decides the segment profile (a Summer term gets the
+    # five summer segments), so staff never have to pick it separately.
+    term = await canvas.get_json(f"/api/v1/accounts/{account_id}/terms/{term_id}")
+    term_name = term.get("name") if isinstance(term, dict) else None
+    semester_type = semester_type_for_term(term_name)
 
-    raw_courses = await client.get_paginated_json(
+    job.emit(
+        "start",
+        message=f"Fetching courses for {term_name or f'term {term_id}'} ({search_term})...",
+    )
+
+    raw_courses = await canvas.get_paginated_json(
         f"/api/v1/accounts/{account_id}/courses",
         params={
             "search_term": search_term,
@@ -129,7 +131,7 @@ async def run_readygo_feed(
         },
     )
     fetched = [Course.from_api(c) for c in raw_courses if c.get("id")]
-    await _count_active_people(client, fetched)
+    await _count_active_people(canvas, fetched)
     courses, empty = split_by_people(fetched)
     if empty:
         logger.info(
@@ -147,10 +149,21 @@ async def run_readygo_feed(
     )
 
     segments = build_segments(courses, semester_type=semester_type)
-    segment_payloads = [
-        {"label": seg.label, "count": len(seg.courses), "rows": segment_rows(seg)}
-        for seg in segments
-    ]
+
+    # Compare with the last run of this same term (never another term), if
+    # there was one: each segment then also carries its list of changes.
+    previous = history.load_previous(account_id, term_id, search_term)
+    segment_payloads = []
+    for seg in segments:
+        payload = {"label": seg.label, "count": len(seg.courses), "rows": segment_rows(seg)}
+        if previous is not None:
+            change_rows = segment_changes(previous["segments"].get(seg.label, []), seg.courses)
+            payload["changes"] = {
+                "rows": change_rows,
+                "added": sum(r["change"] == "added" for r in change_rows),
+                "removed": sum(r["change"] == "removed" for r in change_rows),
+            }
+        segment_payloads.append(payload)
 
     job.emit(
         "progress",
@@ -159,13 +172,17 @@ async def run_readygo_feed(
     )
 
     stats = {
-        "env": env,
         "term_id": term_id,
+        "term_name": term_name,
         "semester_type": semester_type,
         "search_term": search_term,
         "total_courses": len(courses),
         "skipped_empty": len(empty),
         "segments": [{"label": s["label"], "count": s["count"]} for s in segment_payloads],
+        "compared_with": (
+            {"run_at": previous.get("run_at"), "job_id": previous.get("job_id")}
+            if previous is not None else None
+        ),
     }
     metrics.record("total_courses", len(courses))
 
@@ -176,5 +193,22 @@ async def run_readygo_feed(
 
     if not courses:
         job.emit("warning", message="No matching courses were found for this term.")
+
+    # This run becomes the one the next run of the term is compared with.
+    # A failed save only costs the next run its comparison, so it is logged
+    # rather than failing a run whose files are already built.
+    try:
+        history.save_run(history.build_snapshot(
+            job_id=job.id,
+            run_at=job.created_at.isoformat(),
+            account_id=account_id,
+            term_id=term_id,
+            term_name=term_name,
+            search_term=search_term,
+            semester_type=semester_type,
+            segments=segments,
+        ))
+    except OSError:
+        logger.exception("readygo_feed %s: could not save run history", job.id)
 
     return {"segments": segment_payloads, "stats": stats, "metrics": metrics.snapshot()}

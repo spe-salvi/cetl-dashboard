@@ -82,7 +82,6 @@ async def start_run(
         return await run_delete_inactive(
             job, request_data, canvas=canvas,
             account_id=settings.canvas_account_id,
-            concurrency=request_data.get("concurrency", 20),
         )
 
     job = registry.submit(tool="delete_inactive", work=work)

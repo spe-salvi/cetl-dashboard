@@ -98,6 +98,21 @@ class TestPostScopeValidation:
         assert response.status_code == 422
         assert "requires a course" in response.json()["detail"]
 
+    @pytest.mark.parametrize("path", ["/api/accommodations_audit", "/api/accommodations_audit/extensions"])
+    def test_course_name_without_term_returns_422(self, client, stub_work, path):
+        """A course name is only searched within a term, so it's rejected before any job starts."""
+        response = client.post(path, json={"course": "CHM-115", "types": ["extra_time"]})
+        assert response.status_code == 422
+        assert "needs a term" in response.json()["detail"]
+
+    def test_course_name_with_term_is_accepted(self, client, stub_work):
+        """With a term, a course name starts a job."""
+        response = client.post(
+            "/api/accommodations_audit",
+            json={"course": "CHM-115", "term": "Spring 2026", "types": ["extra_time"]},
+        )
+        assert response.status_code == 202
+
     def test_term_only_is_accepted(self, client, stub_work):
         """A term name alone starts a job."""
         response = client.post(
@@ -715,7 +730,9 @@ class TestExtensionsReport:
         by_col = [dict(zip(header, [c.value for c in row])) for row in ws.iter_rows(min_row=2)]
         assert by_col[0]["Granted"] == "Date extension"
         assert by_col[0]["Student due"] == "2026-03-04T04:59:00Z"
-        assert by_col[0]["Everyone due"] == "2026-03-01T04:59:00Z"
+        assert by_col[0]["Usual due"] == "2026-03-01T04:59:00Z"
+        assert by_col[0]["Usual dates from"] == "Everyone"
+        assert by_col[1]["Usual dates from"] is None
         assert "Compared to everyone" not in header
         assert by_col[1]["Granted"] == "Additional attempts"
         assert by_col[1]["Extra attempts"] == 2

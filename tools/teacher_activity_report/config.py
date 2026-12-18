@@ -4,16 +4,8 @@ Tool-local settings for teacher_activity_report.
 The Canvas web session for scraping comes from an automatic login (see
 ``elearning_shared.web_login``), not from pasted or ``.env`` cookies.
 
-Beta-URL variable names intentionally match the shared CANVAS_ENV
-naming convention (`CANVAS_BASE_URL_BETA`/`CANVAS_TOKEN_BETA`) rather
-than being tool-prefixed — these directly
-extend the shared Canvas-credential namespace (a stable-token beta
-instance is a property of the Canvas deployment, not of this tool), and
-reusing the existing names means an existing `.env` carries over
-unchanged. This tool does NOT use the shared `CANVAS_ENV` static-switch
-machinery, though: `CANVAS_ENV` picks one tier for the whole process at
-startup, while this tool needs a per-request live/beta choice (a form
-field/CLI flag), which is a different kind of selection entirely.
+Runs always use live Canvas (the shared CANVAS_BASE_URL/CANVAS_TOKEN):
+the automatic login only works there.
 
 Tuning knobs that are genuinely specific to this tool's pipeline shape
 (thread pool sizes, the online-section marker) are prefixed `TAR_` to
@@ -24,7 +16,7 @@ from __future__ import annotations
 
 import os
 
-from elearning_shared.config import Settings, require_env
+from elearning_shared.config import Settings
 
 DEFAULT_SEARCH_TERM = "-OL-"
 DEFAULT_MAX_WORKERS = 20
@@ -32,17 +24,7 @@ DEFAULT_COMMENT_WORKERS = 5
 
 
 class TeacherActivitySettings(Settings):
-    """Shared Canvas settings plus this tool's beta credentials and TAR_* tuning knobs, read from the environment on each access."""
-
-    @property
-    def canvas_base_url_beta(self) -> str:
-        """Canvas beta instance URL, for a per-request 'beta' env selection. Required only when a run actually asks for beta."""
-        return require_env("CANVAS_BASE_URL_BETA").rstrip("/")
-
-    @property
-    def canvas_token_beta(self) -> str:
-        """Canvas beta instance API token. Required only when a run actually asks for beta."""
-        return require_env("CANVAS_TOKEN_BETA")
+    """Shared Canvas settings plus this tool's TAR_* tuning knobs, read from the environment on each access."""
 
     @property
     def search_term(self) -> str:

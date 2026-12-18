@@ -111,7 +111,7 @@ class TestRunMsLtiReport:
         job, _ = await _run({"term_id": 101}, canvas)
         assert set(job.result) == {"rows", "stats", "metrics"}
         assert job.result["stats"] == {
-            "env": "live", "term_id": 101, "courses_found": 1, "types_found": 0,
+            "term_id": 101, "courses_found": 1, "types_found": 0,
             "courses_with_matches": 0, "courses_failed": 0,
         }
         assert isinstance(job.result["metrics"], dict)
@@ -260,8 +260,9 @@ class TestRunMsLtiReport:
         await _run({"term_id": 101, "account_id": 77}, canvas)
         assert canvas.get_paginated_json.await_args_list[0].args[0] == "/api/v1/accounts/77/courses"
 
-    async def test_concurrency_limits_parallel_scans(self):
-        """With concurrency=1, no two courses are scanned at the same time."""
+    async def test_concurrency_limits_parallel_scans(self, monkeypatch):
+        """With MS_LTI_MAX_WORKERS=1, no two courses are scanned at the same time."""
+        monkeypatch.setenv("MS_LTI_MAX_WORKERS", "1")
         canvas = _mock_canvas(courses=[_course(i, f"C-{i}") for i in range(1, 5)])
         real = canvas.get_paginated_json.side_effect
         active = 0
@@ -278,7 +279,7 @@ class TestRunMsLtiReport:
             return await real(path, params)
 
         canvas.get_paginated_json.side_effect = tracking
-        await _run({"term_id": 101, "concurrency": 1}, canvas)
+        await _run({"term_id": 101}, canvas)
         assert peak == 1
 
     async def test_cancel_stops_job(self):
@@ -306,56 +307,10 @@ class TestRunMsLtiReport:
         assert job.status == JobStatus.CANCELLED
         assert events[-1].type == "cancelled"
 
-    async def test_beta_env_builds_separate_client(self, monkeypatch):
-        """env=beta scans through a new beta client, never the injected live one."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "beta-tok")
-
-        beta_canvas = _mock_canvas(courses=[])
-        monkeypatch.setattr(
-            "tools.ms_lti_report.orchestration.CanvasClient",
-            lambda **kwargs: beta_canvas,
-        )
-
+    async def test_stray_env_still_scans_the_injected_live_client(self):
+        """An old request's env=beta is ignored: the scan always uses the injected (live) client."""
         live_canvas = _mock_canvas(courses=[_course(1, "A-1")])
-
-        registry = JobRegistry()
-        job = registry.submit(
-            tool="ms_lti_report",
-            work=lambda j: run_ms_lti_report(
-                j, {"term_id": 101, "env": "beta"}, canvas=live_canvas,
-            ),
-        )
-        await job._task
-        assert job.result["stats"]["env"] == "beta"
-        live_canvas.get_paginated_json.assert_not_awaited()
-        beta_canvas.get_paginated_json.assert_awaited()
-
-    async def test_beta_client_gets_beta_credentials_and_shared_pool(self, monkeypatch):
-        """The beta client is built from the beta env vars and borrows the live client's pool and cache."""
-        monkeypatch.setenv("CANVAS_BASE_URL_BETA", "https://beta.canvas.test/")
-        monkeypatch.setenv("CANVAS_TOKEN_BETA", "beta-tok")
-        captured = {}
-
-        def fake_client(**kwargs):
-            """Record the constructor arguments and return an empty fake client."""
-            captured.update(kwargs)
-            return _mock_canvas(courses=[])
-
-        monkeypatch.setattr("tools.ms_lti_report.orchestration.CanvasClient", fake_client)
-        live = _mock_canvas()
-        await _run({"term_id": 101, "env": "beta"}, live)
-        assert captured == {
-            "base_url": "https://beta.canvas.test",
-            "token": "beta-tok",
-            "cache": live._cache,
-            "http_client": live.http_client,
-        }
-
-    async def test_beta_without_credentials_fails_job(self, monkeypatch):
-        """env=beta with no beta env vars fails the job with a config error naming the variable."""
-        monkeypatch.delenv("CANVAS_BASE_URL_BETA", raising=False)
-        monkeypatch.delenv("CANVAS_TOKEN_BETA", raising=False)
-        job, _ = await _run({"term_id": 101, "env": "beta"}, _mock_canvas())
-        assert job.status == JobStatus.FAILED
-        assert "CANVAS_BASE_URL_BETA" in job.error
+        job, _ = await _run({"term_id": 101, "env": "beta"}, live_canvas)
+        assert job.status == JobStatus.SUCCEEDED
+        live_canvas.get_paginated_json.assert_awaited()
+        assert "env" not in job.result["stats"]

@@ -8,7 +8,8 @@ events over Server-Sent Events or poll a snapshot.
 Model
 -----
 - ``JobRegistry`` — process-wide dict of jobs, no persistence.
-- ``Job``          — id, tool name, ``JobStatus``, timestamps, result / error, event stream.
+- ``Job``          — id, tool name, who started it, ``JobStatus``, timestamps,
+  result / error, event stream.
 - ``Event``        — one entry on the stream: ``type``, ``data``, ``timestamp``.
 - ``JobStatus``    — pending → running → succeeded | failed | cancelled.
 
@@ -27,6 +28,17 @@ On completion the runner emits one of ``result``, ``error``, or
 ``cancelled`` before closing the stream. Consumers can therefore learn
 the outcome from the stream itself rather than polling ``snapshot()``
 after ``stream()`` returns.
+
+Who started it
+--------------
+``submit`` reads ``elearning_shared.request_context.current_request`` (set
+by the API's activity middleware) to record the signed-in user on the job,
+and adds the job's id to that request's info so the request's activity
+entry can name the job. Outside a request ``Job.user`` is None.
+
+When a job ends, the registry awaits its ``on_finish`` callback, if given
+(the API uses it to write the job's outcome to the activity log). A failing
+callback is logged and never affects the job.
 
 Usage
 -----
@@ -60,6 +72,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+
+from elearning_shared.request_context import current_request
 
 logger = logging.getLogger(__name__)
 
@@ -103,10 +117,11 @@ class Job:
     emits one of ``result``, ``error``, or ``cancelled`` before closing.
     """
 
-    def __init__(self, *, id: str, tool: str) -> None:
+    def __init__(self, *, id: str, tool: str, user: str | None = None) -> None:
         """Create a PENDING job with an empty event queue; ``JobRegistry.submit`` starts it."""
         self.id = id
         self.tool = tool
+        self.user = user
         self.status = JobStatus.PENDING
         self.created_at = datetime.now(timezone.utc)
         self.started_at: datetime | None = None
@@ -169,6 +184,7 @@ class Job:
         return {
             "id": self.id,
             "tool": self.tool,
+            "user": self.user,
             "status": self.status.value,
             "created_at": self.created_at.isoformat(),
             "started_at": (
@@ -190,9 +206,14 @@ class JobRegistry:
     collection, no persistence across restarts. Both are Phase 4 problems.
     """
 
-    def __init__(self) -> None:
-        """Start with no jobs."""
+    def __init__(
+        self,
+        *,
+        on_finish: Callable[[Job], Awaitable[None]] | None = None,
+    ) -> None:
+        """Start with no jobs; ``on_finish`` is awaited each time a job ends."""
         self._jobs: dict[str, Job] = {}
+        self._on_finish = on_finish
 
     def submit(
         self,
@@ -204,10 +225,14 @@ class JobRegistry:
         Register a job and start it as a background task.
 
         Returns immediately with the job in ``PENDING`` state; status
-        moves to ``RUNNING`` once the task begins executing.
+        moves to ``RUNNING`` once the task begins executing. Inside an API
+        request, the job records the request's user.
         """
         job_id = str(uuid.uuid4())
-        job = Job(id=job_id, tool=tool)
+        info = current_request.get()
+        job = Job(id=job_id, tool=tool, user=info.user if info else None)
+        if info is not None:
+            info.job_ids.append(job_id)
         self._jobs[job_id] = job
         job._task = asyncio.create_task(self._run(job, work))
         return job
@@ -237,7 +262,8 @@ class JobRegistry:
             failure   → emit "error",  status = FAILED, error captured
             cancelled → emit "cancelled", status = CANCELLED, re-raise
 
-        Followed by the end-of-stream sentinel (None) in ``finally``.
+        Followed by the end-of-stream sentinel (None) in ``finally``, then
+        the ``on_finish`` callback.
         """
         job.status = JobStatus.RUNNING
         job.started_at = datetime.now(timezone.utc)
@@ -264,3 +290,8 @@ class JobRegistry:
             job.finished_at = datetime.now(timezone.utc)
             # Signal end-of-stream to any active subscriber.
             job._queue.put_nowait(None)
+            if self._on_finish is not None:
+                try:
+                    await self._on_finish(job)
+                except Exception:
+                    logger.exception("on_finish failed for job %s (%s)", job.id, job.tool)

@@ -21,8 +21,6 @@ export default function ActivityForm({ onSubmit, onAbort, disabled, running }) {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [failingThreshold, setFailingThreshold] = useState('')
-  const [concurrency, setConcurrency] = useState(20)
-  const [submissionConcurrency, setSubmissionConcurrency] = useState(5)
   const [error, setError] = useState('')
 
   /** Checks the inputs, builds the POST body (only sending fields the user filled in), and submits. */
@@ -41,21 +39,9 @@ export default function ActivityForm({ onSubmit, onAbort, disabled, running }) {
       setError('Term ID must be a whole number.')
       return
     }
-    if (concurrency < 1 || concurrency > 50) {
-      setError('Concurrency must be between 1 and 50.')
-      return
-    }
-    if (submissionConcurrency < 1 || submissionConcurrency > 20) {
-      setError('Submissions concurrency must be between 1 and 20.')
-      return
-    }
     setError('')
 
-    const payload = {
-      level,
-      concurrency: Number(concurrency),
-      submission_concurrency: Number(submissionConcurrency),
-    }
+    const payload = { level }
     if (useTermName) payload.term_name = termName.trim()
     else payload.term_id = Number(termId)
     if (accountId.trim()) payload.account_id = Number(accountId.trim())
@@ -172,37 +158,6 @@ export default function ActivityForm({ onSubmit, onAbort, disabled, running }) {
             />
             <p className={styles.hint}>
               A score of exactly 0 is never flagged failing — ungraded students look identical to a literal 0% at this stage.
-            </p>
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="concurrency">Concurrency</label>
-            <input
-              id="concurrency"
-              className={styles.input}
-              type="number"
-              min={1}
-              max={50}
-              value={concurrency}
-              onChange={e => setConcurrency(e.target.value)}
-              disabled={disabled}
-            />
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="submission_concurrency">Submissions concurrency</label>
-            <input
-              id="submission_concurrency"
-              className={styles.input}
-              type="number"
-              min={1}
-              max={20}
-              value={submissionConcurrency}
-              onChange={e => setSubmissionConcurrency(e.target.value)}
-              disabled={disabled}
-            />
-            <p className={styles.hint}>
-              Kept tighter than the general concurrency — the submissions endpoint returns all of a course's data in one call and is the heaviest, most rate-limit-prone request.
             </p>
           </div>
         </>

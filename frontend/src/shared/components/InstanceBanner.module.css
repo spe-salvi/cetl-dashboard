@@ -1,0 +1,10 @@
+/* Shown on results when a run used Canvas Beta or Test. */
+.banner {
+  margin: 0;
+  padding: 0.625rem 1rem;
+  background: var(--warning-bg);
+  color: var(--warning-strong);
+  border-left: 3px solid var(--warning-fg);
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+}

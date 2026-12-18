@@ -44,8 +44,10 @@ _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 # Rotate at midnight UTC, keep 14 days of history.
 _BACKUP_COUNT = 14
 
-# The package logger roots our own code lives under.
-_OUR_LOGGER_ROOTS: tuple[str, ...] = ("elearning_shared", "tools")
+# The package logger roots our own code lives under. "api" is the FastAPI
+# shell (startup, activity log, permissions); without it those records stop
+# at the root logger's WARNING floor and never reach the file.
+_OUR_LOGGER_ROOTS: tuple[str, ...] = ("elearning_shared", "tools", "api")
 
 
 def setup_logging(
@@ -66,8 +68,8 @@ def setup_logging(
     Parameters
     ----------
     level:
-        Minimum log level to record for our own code (``elearning_shared``
-        and ``tools``). Defaults to ``logging.WARNING``. Pass
+        Minimum log level to record for our own code (``elearning_shared``,
+        ``tools`` and ``api``). Defaults to ``logging.WARNING``. Pass
         ``logging.DEBUG`` to capture API calls and retry attempts.
         Third-party libraries always log at ``WARNING+``.
     log_dir:

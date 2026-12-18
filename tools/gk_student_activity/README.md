@@ -3,7 +3,8 @@
 Lists students in a term's **GK Chesterton dual-enrollment courses** (those with
 `-GK` in the SIS course ID) who have **never opened their course** in Canvas.
 GK Chesterton high-school students take these courses for dual enrollment, and
-they are only offered in the spring. CETL staff run this report during the term
+the courses run all school year. Canvas has no year-long term, so they are placed in the
+Spring term. CETL staff run this report during the term
 to find students who haven't started.
 
 "Never opened" means the student's enrollment in that course has no
@@ -49,7 +50,6 @@ Form inputs:
 |---|---|
 | Term | Pick a spring term from the dropdown (newest first), or click "Don't see it? Enter the term name" and type the exact name. The name match ignores case and surrounding spaces, and isn't limited to spring terms. |
 | *Advanced:* GK course marker | The text in the SIS course ID that marks a GK course. Default `-GK`. |
-| *Advanced:* Concurrency | Number of parallel Canvas requests (1–50, default 20). |
 
 **Parent emails** card: upload the Slate export of Partnership students and
 their parents' emails (`.xlsx` or `.csv`) once. The dashboard keeps it, and
@@ -86,7 +86,7 @@ All paths are under `/api/gk_student_activity`.
 | GET | `/parents_file` | The stored parent email file (filename, size_bytes, uploaded_at, student_count), or `null`. |
 | POST | `/parents_file` | Upload (or replace) the parent email file, form field `file`. 422 with a reason if it's unusable; the earlier file is kept. |
 | DELETE | `/parents_file` | Remove the stored file. `{deleted: true/false}`. |
-| POST | `` | Start a run. Body: `GkActivityRequest` (`term_id` **or** `term_name`, optional `account_id`, `search_term`, `concurrency`). Returns `202 {job_id}`; returns 422 on invalid input. |
+| POST | `` | Start a run. Body: `GkActivityRequest` (`term_id` **or** `term_name`, optional `account_id`, `search_term`). Returns `202 {job_id}`; returns 422 on invalid input. |
 | GET | `/{job_id}` | Job snapshot. `rows` is replaced by `row_count`. |
 | GET | `/{job_id}/stream` | Server-Sent Events: `start`, `progress`, `warning`, then `result` / `error` / `cancelled`. |
 | GET | `/{job_id}/rows` | Finished rows as JSON (409 until the job succeeds). |

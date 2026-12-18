@@ -2,23 +2,14 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel
 
 
 class MsLtiRequest(BaseModel):
-    """Body of `POST /api/ms_lti_report`: which term to scan, on which Canvas, and how many courses at once."""
+    """Body of `POST /api/ms_lti_report`: which term to scan (always on live Canvas)."""
 
     account_id: int | None = None
-    env: str = "live"
     term_id: int
-    concurrency: int | None = Field(default=None, ge=1, le=100)
-
-    @model_validator(mode="after")
-    def _check_env(self) -> "MsLtiRequest":
-        """Reject any `env` other than live or beta, so a typo can't silently hit the wrong Canvas."""
-        if self.env not in {"live", "beta"}:
-            raise ValueError("env must be 'live' or 'beta'.")
-        return self
 
 
 class JobCreated(BaseModel):

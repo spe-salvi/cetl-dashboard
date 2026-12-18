@@ -23,6 +23,10 @@ def clear_dependency_overrides():
 def isolated_runtime_paths(tmp_path, monkeypatch):
     """Point the lifespan's cache and logs at tmp_path so tests never touch real data."""
     monkeypatch.setenv("CACHE_PATH", str(tmp_path / "test_cache.db"))
+    monkeypatch.setenv("ACTIVITY_DB_PATH", str(tmp_path / "test_activity.db"))
+    monkeypatch.setenv("PERMISSIONS_PATH", str(tmp_path / "test_permissions.json"))
+    monkeypatch.delenv("DASHBOARD_ADMINS", raising=False)
+    monkeypatch.delenv("DASHBOARD_AD_GROUP", raising=False)
     monkeypatch.setenv("LOG_DIR", str(tmp_path / "logs"))
 
 
