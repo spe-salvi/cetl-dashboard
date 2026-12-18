@@ -212,6 +212,12 @@ Canvas instead of a real one. It needs no token and makes no network calls.
   can't run in the demo and serves `/api/demo` for the banner. The
   Accommodations Audit reads New Quiz extra time from the fake instead of
   the New Quiz LTI service (`DemoParticipantSource`).
+- **Who you are:** every visitor is signed in as `DEMO\visitor`, an admin
+  (`DemoUserMiddleware` stands in for IIS), so the **Permissions** and
+  **Activity** pages are on show. Permissions start with six made-up staff
+  in the office's roles and a made-up AD group; save, enforce or change
+  anything, and it resets at the next restart. The visitor stays an admin
+  whatever is saved, so nobody can lock the demo.
 - **Writes:** Publish Courses, Delete Inactive Enrollments, and the portfolio
   tools change the fake in memory. Restarting the backend starts over (the
   demo cache is cleared at startup).

@@ -24,6 +24,7 @@ from elearning_shared import demo
 _DEMO_KEYS = (
     "CANVAS_ENV", "CANVAS_BASE_URL", "CANVAS_TOKEN", "CANVAS_ACCOUNT_ID", "CETL_DATA_DIR", "ZIP_PASSWORD",
     "CACHE_PATH", "LOG_DIR", "ACCOMMODATIONS_AUDIT_DATA_PATH", "GK_ACTIVITY_DATA_PATH", "LPI_MANAGEMENT_DATA_PATH",
+    "ACTIVITY_DB_PATH", "PERMISSIONS_PATH", "DASHBOARD_ADMINS", "DASHBOARD_AD_GROUP",
     *(f"CANVAS_{kind}_{tier}" for kind in ("BASE_URL", "TOKEN") for tier in ("BETA", "TEST", "PROD")),
 )
 
@@ -120,6 +121,40 @@ def test_respondus_update_is_refused_but_its_audit_runs(client):
     r = client.post("/api/respondus_settings/plan", json={"term_ids": [121]})
     assert r.status_code == 503
     assert "source course" in r.json()["detail"]
+
+
+def test_every_visitor_is_the_demo_admin(client):
+    me = client.get("/api/me", headers={"X-Remote-User": "EXAMPLE\\someone"}).json()
+    assert me["user"] == demo.DEMO_USER and me["admin"] is True
+
+
+def test_permissions_page_starts_with_the_made_up_staff(client):
+    perms = client.get("/api/permissions").json()
+    assert perms["enforced"] is False
+    assert {u["name"] for u in perms["users"].values()} == {n for n, _, _ in demo.DEMO_PEOPLE}
+    directory = client.get("/api/directory").json()
+    assert directory["group"] == demo.DEMO_AD_GROUP
+    assert {m["display_name"] for m in directory["members"]} >= {"Maria Rivera", "Demo Visitor"}
+
+
+def test_permissions_can_be_saved_in_the_demo(client):
+    perms = client.get("/api/permissions").json()
+    doc = {"revision": perms["revision"], "enforced": True, "roles": perms["roles"], "users": perms["users"]}
+    r = client.put("/api/permissions", json=doc)
+    assert r.status_code == 200, r.text
+    assert client.get("/api/me").json()["admin"] is True  # still an admin once enforced
+
+
+def test_reading_the_ad_group_is_refused_in_the_demo(client):
+    r = client.post("/api/directory/sync")
+    assert r.status_code == 503
+    assert "made up" in r.json()["detail"]
+
+
+def test_activity_log_records_the_demo_visitor(client):
+    assert client.post("/api/cache/invalidate/terms").status_code == 200
+    rows = client.get("/api/activity").json()["rows"]
+    assert rows and {row["user"] for row in rows} == {demo.DEMO_USER}
 
 
 def test_terms_come_from_the_fake_canvas(client):

@@ -116,6 +116,8 @@ async def lifespan(app: FastAPI):
     app.state.activity = ActivityLog(paths.activity_db_path())
     app.state.jobs = JobRegistry(on_finish=lambda job: record_job(app.state.activity, job))
     app.state.canvas = None  # created lazily by get_canvas
+    if demo.is_demo():
+        demo.seed_people(paths.permissions_path(), DEFAULT_ROLES)
     app.state.permissions = PermissionStore(
         paths.permissions_path(),
         tools=TOOL_SLUGS,
@@ -207,6 +209,9 @@ app.include_router(demo_router)
 
 # Records who did what (api.activity); also tells jobs who started them.
 app.add_middleware(ActivityMiddleware)
+# Demo mode signs every visitor in as the demo admin. Added last, so it runs
+# first: the activity log and permission checks see the same user.
+app.add_middleware(demo.DemoUserMiddleware)
 
 # Tool routers. Each is mounted at /api/<tool> behind that tool's
 # permission check (api.permissions.require_tool); add a new tool's router
